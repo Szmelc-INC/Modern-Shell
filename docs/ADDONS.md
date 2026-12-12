@@ -39,7 +39,7 @@ needs keys/cookies, or talks to third-party services.
 | `proxy-tools` | off | NETWORK, SECURITY | `proxyping` (script in `shell/bin/`), `proxy-list`, `proxy-pick`, `proxy-run`, `proxy-on`, `proxy-off` | `proxyping.sh` |
 | `qemu` | off | SYSTEM, DEV | `qemu-test ISO [...]`, `qemu-test-ls`, `qemu-test-rm` | `qemu.zsh` |
 | `skynet` | off | AI | `SKYNET_*` paths + `PATH`, `skynet-env` | `skynet.zsh` |
-| `suno` | off | MEDIA, WEB, FUN | `suno [URL] [-f FMT] [-o DIR] [-n NAME]` | `SUNO.zsh` |
+| `suno` | off | MEDIA, WEB, FUN | `suno [URL] [-f FMT] [-o DIR] [-n NAME]`; the service now sends the raw Opus stream, so wav/mp3/m4a are converted locally with ffmpeg | `SUNO.zsh` |
 | `tmux-autostart` | off | TMUX | every interactive terminal starts in a new tmux session (acts on source by design; `NO_TMUX=1` skips) | `tmux.zsh` |
 | `web-scrapers` | off | WEB, NETWORK | `texturl`, `webscrape` (Playwright mirror), `webgrab` | `scrapers.zsh`, `webscraper.zsh`, `webscraper2.zsh`, `.zshrc` `webpack-getfiles` |
 
