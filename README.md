@@ -94,7 +94,7 @@ msh env set PAGER less
 msh secret set GITHUB_TOKEN          # hidden prompt, stored mode 600, masked in lists
 msh dir list -n 10                   # zoxide database
 msh snapshot create -l before-experiment
-msh doctor                           # check deps + installation
+msh wizard                           # check deps + installation
 msh completion zsh|bash|fish
 ```
 

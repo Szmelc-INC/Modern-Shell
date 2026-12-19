@@ -57,8 +57,8 @@ fi
 
 "$msh" snapshot create -l cli-test >/dev/null
 "$msh" snapshot list --json | grep -q '_cli-test' && ok "snapshot via msh"
-"$msh" doctor >/dev/null 2>&1 || "$msh" doctor
-ok "doctor runs"
+"$msh" wizard >/dev/null 2>&1 || "$msh" wizard
+ok "wizard runs"
 
 "$msh" __complete addon en | grep -q '^enable' && ok "completion: subcommands"
 "$msh" __complete addon info "" | grep -q '^snapshot' && ok "completion: dynamic addon names"
