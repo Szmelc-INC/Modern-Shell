@@ -53,7 +53,7 @@ Every change is written to your layer in ~/.config/msh/user and applies to new s
 		managedCmd(store.KindSecret),
 		dirCmd(),
 		snapshotCmd(),
-		{Name: "doctor", Summary: "Check the installation and dependencies", Run: doctor},
+		{Name: "wizard", Summary: "Check the installation and dependencies", Run: wizard},
 		{Name: "paths", Summary: "Show where msh keeps everything", Run: paths},
 		{Name: "update", Aliases: []string{"install"}, Summary: "Re-run the installer from the recorded source (takes a snapshot first)",
 			Flags: []Flag{{Long: "dry-run", Short: "n", Help: "show what would change"}},
@@ -891,7 +891,7 @@ func runSnapshot(c *Ctx, args ...string) error {
 	return nil
 }
 
-// ── doctor / paths / update ───────────────────────────────────────────────
+// ── wizard / paths / update ───────────────────────────────────────────────
 
 type check struct {
 	Name   string `json:"name"`
@@ -900,7 +900,7 @@ type check struct {
 	Detail string `json:"detail"`
 }
 
-func doctor(c *Ctx, args []string) error {
+func wizard(c *Ctx, args []string) error {
 	var checks []check
 	add := func(name, level string, ok bool, detail string) {
 		checks = append(checks, check{name, ok, level, detail})
@@ -948,7 +948,7 @@ func doctor(c *Ctx, args []string) error {
 	if c.JSON {
 		return c.PrintJSON(checks)
 	}
-	fmt.Fprintln(c.Out, ui.Bold(ui.Blue("msh doctor")))
+	fmt.Fprintln(c.Out, ui.Bold(ui.Blue("msh wizard")))
 	bad := 0
 	for _, ch := range checks {
 		mark := ui.Green("✔")

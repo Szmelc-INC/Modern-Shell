@@ -246,7 +246,7 @@ printf '\n%s✔ Modern Shell v%s installed.%s\n' "$GREEN" "$VERSION" "$R"
 cat <<EOF
   ${B}next${R}  open a new terminal (or run: ${GREEN}exec zsh${R})
         ${GREEN}msh${R}                 TUI — addons, aliases, functions, secrets, dirs, snapshots
-        ${GREEN}msh doctor${R}          check the installation
+        ${GREEN}msh wizard${R}          check the installation
         ${GREEN}snapshot list${R}       your backups (the pre-install one is #1)
         ${GREEN}snapshot restore 1${R}  undo this install completely
 EOF
