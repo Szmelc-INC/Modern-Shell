@@ -7,11 +7,13 @@
 # VER: 1.0
 # DEV: SilverX
 # EXAMPLE: ll        — long listing with git status and icons
+# EXAMPLE: tree -L 2 — tree, then "12 directories, 80 files, 3.4M"
 # EXAMPLE: cat x.py  — syntax-highlighted when printing to a terminal, raw when piped
 # | The baseline "zenfull" output layer. Every alias checks that its tool exists,
 # | so a bare system still gets working `ls`/`cat` with colors.
 # |
-# | - `ls`, `ll`, `la`, `lt`, `tree` → **eza** (icons, git), else GNU `ls --color`
+# | - `ls`, `ll`, `la`, `lt` → **eza** (icons, git), else GNU `ls --color`
+# | - `tree` → **eza** plus a last line: directories, files and size on disk.
 # | - `cat` → **bat** (or **highlight**) only when stdout is a terminal;
 # |   pipes and redirects always get the raw bytes. `ccat` is always plain cat.
 # | - `grep`, `diff`, `ip` → colored output.
@@ -26,8 +28,6 @@ if (( $+commands[eza] )); then
   alias la='eza -a1 --icons=auto --group-directories-first'
   # List by modification time, newest last
   alias lt='eza -la --sort=modified --icons=auto'
-  # Directory tree (eza)
-  alias tree='eza --tree --icons=auto --group-directories-first'
 else
   # List directory (dirs first, colors)
   alias ls='ls --color=auto --group-directories-first'
@@ -40,6 +40,38 @@ else
 fi
 # Plain ls, no colors or icons
 alias lls='command ls'
+
+unalias tree 2>/dev/null  # an older version of this addon had an alias
+# tree — eza's tree plus a summary line. Counts what is shown (so -a, -D, -L, -I … apply);
+# the size is everything under the given paths on disk, skipped when du needs over 5 s.
+tree() {
+  (( $+commands[eza] )) || { command tree "$@"; return }
+  local -a base=(eza --tree --group-directories-first) paths lines dirs
+  local a prev='' raw=0 roots=0 size
+  for a in "$@"; do
+    if (( ! raw )); then
+      case $a in
+        --) raw=1; continue ;;
+        --help|-\?|--version|-v) eza "$@"; return ;;
+        -*) prev=$a; continue ;;
+      esac
+      case $prev in
+        -[LIstw]|--level|--ignore-glob|--sort|--time|--time-style|--width) prev=''; continue ;;
+      esac
+    fi
+    paths+=("$a"); prev=''
+  done
+  (( $#paths )) || { paths=(.); set -- "$@" . }   # without a path eza reads a non-terminal stdin
+  $base --icons=auto "$@" || return
+  lines=("${(@f)$($base --color=never --icons=never --classify=always "$@" 2>/dev/null)}")
+  dirs=("${(@M)lines:#*/}")
+  for a in "${paths[@]}"; do [[ -d $a ]] && (( roots++ )); done
+  size=$(timeout 5 du -shc -- "${paths[@]}" 2>/dev/null | command tail -n 1)
+  size=${size%%[[:space:]]*}
+  local nd=$(( $#dirs > roots ? $#dirs - roots : 0 )) nf=$(( $#lines - $#dirs ))
+  print -r -- ""
+  print -r -- "$nd director${${(M)nd:#1}:+y}${${nd:#1}:+ies}, $nf file${${nf:#1}:+s}, ${size:-size skipped (du > 5 s)}"
+}
 
 # cat — syntax highlighting on a terminal, raw bytes in pipes
 cat() {

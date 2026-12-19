@@ -33,8 +33,9 @@ set constantshow
 set indicator
 # show modified/mark/macro flags in the title bar
 set stateflags
-# soft vertical guide at column 100
-set guidestripe 100
+# vertical guide at column 100: off, nano can only paint it as a solid block
+# (a black bar on a transparent terminal)
+# set guidestripe 100
 
 ## ── Safety & history ─────────────────────────────────────────────────────
 # keep the previous version on save...
@@ -48,19 +49,20 @@ set historylog
 # vim-style lock files, warn on concurrent edits
 set locking
 
-## ── Colors (Midnight palette) ─────────────────────────────────────────────
-set titlecolor    bold,white,#223
-set statuscolor   bold,white,#223
-set promptcolor   bold,white,#334
-set minicolor     bold,white,#223
-set keycolor      bold,sky
-set functioncolor mauve
+## ── Colors (szmelc palette: teal + mint on black) ─────────────────────────
+# nano rounds #rgb to the 256-color cube; very dark values become pure black.
+set titlecolor    bold,white,#066
+set statuscolor   bold,white,#066
+set promptcolor   black,#8fd
+set minicolor     bold,#8fd
+set keycolor      bold,#8fd
+set functioncolor grey
 set numbercolor   slate
-set selectedcolor black,#bbf
-set stripecolor   ,#223
-set scrollercolor sky
-set errorcolor    bold,white,#f8a
-set spotlightcolor black,#fea
+set selectedcolor black,#8fd
+set stripecolor   ,#066
+set scrollercolor #099
+set errorcolor    bold,white,#900
+set spotlightcolor black,#fd6
 
 ## ── Syntax highlighting ───────────────────────────────────────────────────
 include "/usr/share/nano/*.nanorc"
