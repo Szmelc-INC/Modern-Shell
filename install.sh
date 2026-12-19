@@ -227,6 +227,7 @@ if (( BINARY )); then
 fi
 [[ -z $MSH_BIN ]] && command -v msh >/dev/null && MSH_BIN=$(command -v msh)
 if [[ -n $MSH_BIN && -x $MSH_BIN ]] && (( ! DRY )); then
+  mkdir -p "$MSH_HOME/completions"
   "$MSH_BIN" completion zsh > "$MSH_HOME/completions/_msh"
   bc=$HOME/.local/share/bash-completion/completions/msh
   mkdir -p "$(dirname "$bc")" && "$MSH_BIN" completion bash > "$bc"
