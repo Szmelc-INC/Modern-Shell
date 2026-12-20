@@ -13,6 +13,8 @@ jobs:
       - name: Install dependencies
         run: pacman -Syu --noconfirm --needed git go zsh fzf zoxide
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the package version comes from the tags
       - name: Build the package
         run: |
           useradd -m builder
