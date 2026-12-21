@@ -147,6 +147,21 @@ By default the list shows **available** and **generatable** commands (not import
 A generator runs only from msh's fixed list, with no shell, no stdin and time and size
 limits. Imported files live in ` + "`~/.local/share/msh/completions`" + `, last in fpath.
 Changes apply to **new shells** (` + "`exec zsh`" + `).`,
+
+	tabSzmelc: `# Szmelc
+
+Everything on this machine that you made — commands, functions, aliases, projects,
+packages and services — as found by the Szmelc atlas (` + "`help szmelc`" + ` from the toolkit).
+Each entry says **why** it counts. The atlas keeps its results for an hour.
+
+| Key | Action |
+|---|---|
+| ` + "`enter`" + ` | on a project: cd your shell there; otherwise focus the details |
+| ` + "`e`" + ` | open the file in $EDITOR (text files only) |
+| ` + "`A`" + ` | also show unsure matches (marked ?) |
+| ` + "`F5`" + ` | rescan now instead of using the hour-long cache |
+
+Read-only: nothing here is switched or deleted.`,
 }
 
 const keysHelp = `# Keys
@@ -154,7 +169,7 @@ const keysHelp = `# Keys
 | Key | Action |
 |---|---|
 | ` + "`tab` `shift+tab` `←` `→`" + ` | next / previous tab |
-| ` + "`1`…`8`" + ` | jump to a tab |
+| ` + "`1`…`9`" + ` | jump to a tab |
 | ` + "`↑` `↓` `k` `j`" + ` | move |
 | ` + "`pgup` `pgdn` `home` `end`" + ` | page / first / last |
 | ` + "`enter`" + ` | focus the details pane (` + "`esc`" + ` back) |
@@ -178,7 +193,7 @@ Type a command and press ` + "`enter`" + `. ` + "`tab`" + ` completes, ` + "`↑
 
 | Command | Does |
 |---|---|
-| ` + "`addons` `aliases` `functions` `env` `secrets` `dirs` `snapshots` `completions`" + ` | switch tab |
+| ` + "`addons` `aliases` `functions` `env` `secrets` `dirs` `snapshots` `completions` `szmelc`" + ` | switch tab |
 | ` + "`add` `edit` `delete` `toggle`" + ` | act on the selection |
 | ` + "`filter <text>`" + ` / ` + "`clear`" + ` | filter the list |
 | ` + "`all`" + ` | show/hide addon-defined aliases and functions |

@@ -79,10 +79,11 @@ are sourced last via `MSH_EXTERNAL_SECRETS` and **never read, copied or modified
 
 ## Using `msh`
 
-`msh` with no arguments opens the TUI. Keys: `tab`/`1-8` tabs · `↑↓` move ·
+`msh` with no arguments opens the TUI. Keys: `tab`/`1-9` tabs · `↑↓` move ·
 `space` on/off · `a` add · `e` edit · `d` delete · `/` filter · `:` command palette ·
 **`F1` help for whatever is selected or open** · `?` all keys · `q` quit.
-Enter on a directory in the *Dirs* tab `cd`s your shell there.
+Enter on a directory in the *Dirs* tab, or on a project in the *Szmelc* tab, `cd`s your shell there.
+The *Szmelc* tab lists everything you made, from `help szmelc` (toolkit); without it the tab says so.
 
 ```sh
 msh addon list                       # table; --json for scripts

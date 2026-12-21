@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"bytes"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -18,10 +20,11 @@ const (
 	tabDirs
 	tabSnapshots
 	tabCompletions
+	tabSzmelc
 	tabCount
 )
 
-var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions"}
+var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions", "Szmelc"}
 
 // TabNames lists tab ids for --tab and completion.
 func TabNames() []string {
@@ -52,13 +55,14 @@ type row struct {
 	source string
 	user   bool // editable/deletable by the user
 
-	addon *store.Addon
-	item  *store.Item
-	fn    *store.UserFunc
-	def   *store.Def
-	dir   *store.Dir
-	snap  *store.Snapshot
-	comp  *compRow
+	addon  *store.Addon
+	item   *store.Item
+	fn     *store.UserFunc
+	def    *store.Def
+	dir    *store.Dir
+	snap   *store.Snapshot
+	comp   *compRow
+	szmelc *store.SzmelcItem
 }
 
 // compRow is one command from the completion scan, with its import record if msh imported it.
@@ -158,6 +162,12 @@ func (m *model) loadTab(t int) error {
 			s := &snaps[i]
 			rows = append(rows, row{key: "snap:" + s.ID, name: s.ID, value: s.Size, desc: s.Reason, user: true, snap: s})
 		}
+	case tabSzmelc:
+		var err error
+		if rows, err = szmelcRows(m.p, m.szmelcMaybe, false); err != nil {
+			m.rows[t] = nil
+			return err
+		}
 	case tabCompletions:
 		var err error
 		if rows, err = completionRows(m.p, m.showAllComps); err != nil {
@@ -219,6 +229,51 @@ func completionRows(p store.Paths, all bool) ([]row, error) {
 			source: "completion", user: c.Owned, comp: cr})
 	}
 	return rows, nil
+}
+
+// szmelcOrder groups the atlas by kind, the things you run first.
+var szmelcOrder = map[string]int{"command": 0, "function": 1, "alias": 2, "project": 3, "package": 4, "service": 5}
+
+// szmelcRows lists what the Szmelc atlas knows. It only runs the atlas, so it can run in the background.
+func szmelcRows(p store.Paths, maybe, refresh bool) ([]row, error) {
+	items, err := store.ListSzmelc(maybe, refresh)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if a, b := szmelcOrder[items[i].Kind], szmelcOrder[items[j].Kind]; a != b {
+			return a < b
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
+	rows := make([]row, 0, len(items))
+	for i := range items {
+		it := &items[i]
+		desc := it.What
+		if desc == "" {
+			desc = it.Why
+		}
+		rows = append(rows, row{key: "szmelc:" + it.Kind + ":" + it.Name, name: it.Name, value: it.Kind, desc: desc,
+			source: it.Kind, szmelc: it})
+	}
+	return rows, nil
+}
+
+func isDir(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
+// isText reports whether p looks like a text file (no NUL in its first KiB).
+func isText(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, 1024)
+	n, _ := f.Read(b)
+	return !bytes.Contains(b[:n], []byte{0})
 }
 
 func (m *model) addonDefRows(kind store.Kind) []row {
@@ -380,6 +435,33 @@ func (m *model) detailMD(r *row) string {
 			w("*loading contents…*\n")
 		}
 		w("\n`r` restore (full revert) · `d` delete\n")
+	case r.szmelc != nil:
+		s := r.szmelc
+		w("# %s\n\n", s.Name)
+		if s.What != "" {
+			w("%s\n\n", s.What)
+		}
+		sure := "surely yours"
+		if !s.Sure {
+			sure = "maybe yours"
+		}
+		w("- **kind** %s\n- **why** %s (%s)\n", s.Kind, orNone(s.Why), sure)
+		if s.Where != "" {
+			w("- **where** %s\n", code(m.p.Tilde(s.Where)))
+		}
+		for _, a := range s.Also {
+			w("- **also** %s\n", code(m.p.Tilde(a)))
+		}
+		if isDir(s.Where) {
+			w("\n`enter` cd there · `F5` rescan\n")
+			if list := dirListing(s.Where, 20); list != "" {
+				w("\n```\n%s\n```\n", list)
+			}
+		} else if s.Where != "" && isText(s.Where) {
+			w("\n`e` open %s · `F5` rescan\n", code(m.p.Tilde(s.Where)))
+		} else {
+			w("\n`F5` rescan\n")
+		}
 	case r.comp != nil:
 		c := r.comp
 		w("# %s\n\n- **state** %s\n", c.Command, compStateMD(c.State))
@@ -458,6 +540,9 @@ func (m *model) itemHelp(r *row) string {
 	case r.fn != nil:
 		return fmt.Sprintf("# Function %s\n\n%s\n\nCall it as %s. `e` edits here, `E` opens %s in $EDITOR.\n\n---\n\n",
 			r.name, orNone(r.fn.Desc), code(r.name+" [args]"), code(m.p.Tilde(r.fn.File)))
+	case r.szmelc != nil:
+		return fmt.Sprintf("# %s (%s)\n\n%s\n\nFound by the Szmelc atlas because: %s.\n\n---\n\n", r.name, r.szmelc.Kind,
+			orNone(r.szmelc.What), orNone(r.szmelc.Why))
 	case r.comp != nil:
 		return fmt.Sprintf("# Completion for %s\n\nState **%s**. %s\n\n---\n\n", r.name, r.comp.State, compKeysMD(r.comp))
 	case r.snap != nil:

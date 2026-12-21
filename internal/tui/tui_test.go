@@ -306,3 +306,47 @@ func TestCompletionsTabLifecycleThroughKeys(t *testing.T) {
 		t.Fatal("d must refuse a completion msh did not import")
 	}
 }
+
+func TestSzmelcTabReadsTheAtlas(t *testing.T) {
+	root := t.TempDir()
+	proj := filepath.Join(root, "proj")
+	os.MkdirAll(proj, 0o755)
+	script := filepath.Join(root, "tool.sh")
+	writeFile(t, script, "#!/bin/sh\n# does things\n", 0o755)
+	json := `[{"name":"tool","kind":"command","sure":true,"why":"runs from ~/szmelc","where":"` + script + `","also":[],"what":"does things"},` +
+		`{"name":"proj","kind":"project","sure":true,"why":"project","where":"` + proj + `","also":[],"what":"a project"}]`
+	maybe := `[{"name":"odd","kind":"command","sure":false,"why":"name","where":"","also":[],"what":""}]`
+	writeFile(t, filepath.Join(root, "bin/help"), "#!/bin/sh\ncase \"$*\" in *--maybe*) echo '"+maybe+"';; *) echo '"+json+"';; esac\n", 0o755)
+	t.Setenv("PATH", filepath.Join(root, "bin")+":/usr/bin:/bin")
+	m := testModel(t)
+
+	press(m, "9")
+	if m.tab != tabSzmelc || len(m.rows[tabSzmelc]) != 2 || m.rows[tabSzmelc][0].name != "tool" {
+		t.Fatalf("tab %d rows %+v err %q", m.tab, m.rows[tabSzmelc], m.errs[tabSzmelc])
+	}
+	if md := m.detailMD(m.selected()); !strings.Contains(md, "runs from ~/szmelc") || !strings.Contains(md, "does things") {
+		t.Errorf("details miss why/what: %s", md)
+	}
+	press(m, "space")
+	if !m.statusErr || !strings.Contains(m.status, "read-only") {
+		t.Errorf("space must say read-only, got %q", m.status)
+	}
+	press(m, "d")
+	if m.modal != nil {
+		t.Error("d must not offer to delete anything")
+	}
+	press(m, "A")
+	if len(m.rows[tabSzmelc]) != 1 || m.rows[tabSzmelc][0].name != "odd" {
+		t.Fatalf("A did not load the --maybe list: %+v", m.rows[tabSzmelc])
+	}
+}
+
+func TestSzmelcTabWithoutAtlas(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	m := testModel(t)
+	press(m, "9")
+	if !strings.Contains(m.errs[tabSzmelc], "not installed") {
+		t.Fatalf("want a not-installed error, got %q", m.errs[tabSzmelc])
+	}
+	checkWidth(t, m.View(), 120, "szmelc error")
+}

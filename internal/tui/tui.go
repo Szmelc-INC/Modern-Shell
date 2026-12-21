@@ -1,5 +1,5 @@
 // Package tui is the interactive `msh` interface: tabs for addons, aliases,
-// functions, env, secrets, zoxide dirs, snapshots and zsh completions, with context help (F1),
+// functions, env, secrets, zoxide dirs, snapshots, zsh completions and the Szmelc atlas, with context help (F1),
 // a command palette (:) and add/edit/toggle/delete for every item type.
 package tui
 
@@ -51,7 +51,9 @@ type model struct {
 	addons        []store.Addon
 	showAddonDefs bool
 	showAllComps  bool
-	scanning      bool // the Completions tab is loading in the background
+	szmelcMaybe   bool
+	szmelcFresh   bool           // next Szmelc load rebuilds the atlas cache
+	scanning      [tabCount]bool // a slow tab is loading in the background
 	reveal        map[string]bool
 	revealAll     bool
 	snapInfo      map[string]string
@@ -68,7 +70,8 @@ type actionMsg struct {
 	selKey string
 }
 type snapInfoMsg struct{ id, md string }
-type compRowsMsg struct {
+type tabRowsMsg struct {
+	tab  int
 	rows []row
 	err  error
 }
@@ -187,16 +190,16 @@ func (m *model) selectionChanged() tea.Cmd {
 func (m *model) switchTab(t int) tea.Cmd {
 	m.tab = (t + tabCount) % tabCount
 	m.focusDetail, m.filtering = false, false
-	if m.tab == tabCompletions && !m.loaded[m.tab] {
-		// The scan reads every command on PATH (about a second): never block the UI for it.
-		if m.scanning {
+	if load := m.slowLoader(m.tab); load != nil && !m.loaded[m.tab] {
+		// These tabs scan PATH or run the atlas (up to seconds): never block the UI for them.
+		if m.scanning[m.tab] {
 			return m.selectionChanged()
 		}
-		m.scanning, m.errs[m.tab] = true, ""
-		p, all := m.p, m.showAllComps
+		t := m.tab
+		m.scanning[t], m.errs[t] = true, ""
 		return tea.Batch(m.selectionChanged(), func() tea.Msg {
-			rows, err := completionRows(p, all)
-			return compRowsMsg{rows: rows, err: err}
+			rows, err := load()
+			return tabRowsMsg{tab: t, rows: rows, err: err}
 		})
 	}
 	if !m.loaded[m.tab] {
@@ -281,16 +284,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.snapInfo[msg.id] = msg.md
 		m.detailKey = ""
 		return m, nil
-	case compRowsMsg:
-		m.scanning = false
-		if m.loaded[tabCompletions] {
+	case tabRowsMsg:
+		m.scanning[msg.tab] = false
+		if m.loaded[msg.tab] {
 			return m, nil // a synchronous reload got there first
 		}
 		if msg.err != nil {
-			m.errs[tabCompletions] = msg.err.Error()
+			m.errs[msg.tab] = msg.err.Error()
 			return m, nil
 		}
-		m.rows[tabCompletions], m.loaded[tabCompletions], m.errs[tabCompletions] = msg.rows, true, ""
+		m.rows[msg.tab], m.loaded[msg.tab], m.errs[msg.tab] = msg.rows, true, ""
+		m.clamp()
 		return m, m.selectionChanged()
 	}
 
@@ -373,7 +377,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.switchTab(m.tab + 1)
 	case "shift+tab", "left", "h":
 		return m.switchTab(m.tab - 1)
-	case "1", "2", "3", "4", "5", "6", "7", "8":
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		return m.switchTab(int(s[0] - '1'))
 	case "j", "down":
 		m.cursor[m.tab]++
@@ -401,6 +405,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		if r := m.selected(); r != nil && r.dir != nil {
 			return m.jump(r)
 		}
+		if r := m.selected(); r != nil && r.szmelc != nil && isDir(r.szmelc.Where) {
+			return m.jumpTo(r.szmelc.Where)
+		}
 		m.focusDetail = true
 	case "/":
 		m.filtering = true
@@ -420,6 +427,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		m.modal = newPalette()
 		return textinput.Blink
 	case "ctrl+r", "f5":
+		if m.slowLoader(m.tab) != nil {
+			m.loaded[m.tab], m.szmelcFresh = false, m.tab == tabSzmelc
+			m.setStatus("reloading…", false)
+			return m.switchTab(m.tab)
+		}
 		m.reload()
 		m.setStatus("✔ reloaded", false)
 		return m.selectionChanged()
@@ -451,6 +463,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case "A":
 		if m.tab == tabCompletions {
 			return m.toggleAllComps()
+		}
+		if m.tab == tabSzmelc {
+			return m.toggleSzmelcMaybe()
 		}
 		if m.tab == tabAliases || m.tab == tabFunctions {
 			m.showAddonDefs = !m.showAddonDefs
@@ -553,6 +568,8 @@ func (m *model) toggle() tea.Cmd {
 		m.setStatus("zoxide directories have no on/off — d forgets, x excludes forever (F1)", true)
 	case r.snap != nil:
 		m.setStatus("snapshots have no on/off — r restores, d deletes (F1)", true)
+	case r.szmelc != nil:
+		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 	case r.comp != nil:
 		switch r.comp.State {
 		case store.CompActive, store.CompDisabled:
@@ -596,6 +613,31 @@ func (m *model) importComp(r *row) tea.Cmd {
 	}
 }
 
+func (m *model) toggleSzmelcMaybe() tea.Cmd {
+	m.szmelcMaybe, m.loaded[tabSzmelc] = !m.szmelcMaybe, false
+	if m.szmelcMaybe {
+		m.setStatus("also showing unsure matches (?)", false)
+	} else {
+		m.setStatus("showing only what is surely yours", false)
+	}
+	return m.switchTab(tabSzmelc)
+}
+
+// slowLoader returns the background loader of a tab that is too slow to read in the UI loop.
+func (m *model) slowLoader(t int) func() ([]row, error) {
+	p := m.p
+	switch t {
+	case tabCompletions:
+		all := m.showAllComps
+		return func() ([]row, error) { return completionRows(p, all) }
+	case tabSzmelc:
+		maybe, fresh := m.szmelcMaybe, m.szmelcFresh
+		m.szmelcFresh = false
+		return func() ([]row, error) { return szmelcRows(p, maybe, fresh) }
+	}
+	return nil
+}
+
 func (m *model) toggleAllComps() tea.Cmd {
 	m.showAllComps = !m.showAllComps
 	m.loadTab(tabCompletions)
@@ -618,6 +660,9 @@ func (m *model) add() tea.Cmd {
 	switch m.tab {
 	case tabCompletions:
 		return m.importComp(m.selected())
+	case tabSzmelc:
+		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
+		return nil
 	case tabAddons:
 		m.modal = newForm("New addon", "addon", []*field{
 			newField("Name", "", "lowercase-with-dashes"),
@@ -759,6 +804,19 @@ func (m *model) edit(external bool) tea.Cmd {
 		return nil
 	}
 	switch {
+	case r.szmelc != nil:
+		where := r.szmelc.Where
+		switch {
+		case where == "":
+			m.setStatus(r.name+" has no file to open", true)
+		case isDir(where):
+			m.setStatus(m.p.Tilde(where)+" is a directory — enter cds there", true)
+		case !isText(where):
+			m.setStatus(m.p.Tilde(where)+" is not a text file", true)
+		default:
+			return m.editor(where, "closed "+m.p.Tilde(where))
+		}
+		return nil
 	case r.addon != nil:
 		path, err := store.OverrideAddon(m.p, *r.addon)
 		if err != nil {
@@ -843,6 +901,8 @@ func (m *model) remove() tea.Cmd {
 		m.confirm("Forget "+m.p.Tilde(d.Path)+"?", "zoxide forgets it until you visit it again.\nUse x to exclude it forever.", false, func() tea.Cmd {
 			return act("forgot "+m.p.Tilde(d.Path), store.RemoveDir(d.Path), tabDirs)
 		})
+	case r.szmelc != nil:
+		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 	case r.comp != nil && !r.comp.Owned:
 		m.setStatus(r.name+"'s completion was not imported by msh — space disables it instead", true)
 	case r.comp != nil:
@@ -928,12 +988,14 @@ func (m *model) prune() tea.Cmd {
 	return nil
 }
 
-func (m *model) jump(r *row) tea.Cmd {
+func (m *model) jump(r *row) tea.Cmd { return m.jumpTo(r.dir.Path) }
+
+func (m *model) jumpTo(path string) tea.Cmd {
 	if m.cdFile == "" {
-		m.setStatus("start msh from zsh (the msh wrapper) to jump — or run: cd "+m.p.Tilde(r.dir.Path), true)
+		m.setStatus("start msh from zsh (the msh wrapper) to jump — or run: cd "+m.p.Tilde(path), true)
 		return nil
 	}
-	if err := os.WriteFile(m.cdFile, []byte(r.dir.Path), 0o600); err != nil {
+	if err := os.WriteFile(m.cdFile, []byte(path), 0o600); err != nil {
 		return act("", err)
 	}
 	m.quitting = true
@@ -963,6 +1025,9 @@ func (m *model) runPalette(cmd, arg string) tea.Cmd {
 	case "all":
 		if m.tab == tabCompletions {
 			return m.toggleAllComps()
+		}
+		if m.tab == tabSzmelc {
+			return m.toggleSzmelcMaybe()
 		}
 		m.showAddonDefs = !m.showAddonDefs
 		m.loaded[tabAliases], m.loaded[tabFunctions] = false, false
@@ -1076,8 +1141,8 @@ func (m *model) listView(w, h int) string {
 	}
 	if len(vis) == 0 && m.errs[m.tab] == "" {
 		hint := emptyHint(m.tab, m.filter[m.tab] != "")
-		if m.tab == tabCompletions && m.scanning {
-			hint = "scanning the commands on PATH…"
+		if m.scanning[m.tab] {
+			hint = map[int]string{tabCompletions: "scanning the commands on PATH…", tabSzmelc: "asking the Szmelc atlas…"}[m.tab]
 		}
 		lines = append(lines, "", sHint.Render(hint))
 	}
@@ -1111,6 +1176,8 @@ func emptyHint(t int, filtered bool) string {
 		return "no snapshots yet — press a to create one"
 	case tabCompletions:
 		return "nothing to import or switch on — A shows every command"
+	case tabSzmelc:
+		return "the atlas found nothing — A adds unsure matches"
 	}
 	return "nothing here"
 }
@@ -1128,6 +1195,10 @@ func (m *model) rowLine(r *row, sel bool, w int) string {
 		mark = sRowDesc.Render("◷ ")
 	case r.comp != nil && r.comp.State != store.CompNone:
 		mark = sRO.Render("+ ")
+	case r.szmelc != nil && !r.szmelc.Sure:
+		mark = sRowDesc.Render("? ")
+	case r.szmelc != nil:
+		mark = sRowDesc.Render("◆ ")
 	case r.dir != nil:
 		mark = sRowDesc.Render("▸ ")
 	}
