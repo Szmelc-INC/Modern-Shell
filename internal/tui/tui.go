@@ -1,5 +1,5 @@
 // Package tui is the interactive `msh` interface: tabs for addons, aliases,
-// functions, env, secrets, zoxide dirs and snapshots, with context help (F1),
+// functions, env, secrets, zoxide dirs, snapshots and zsh completions, with context help (F1),
 // a command palette (:) and add/edit/toggle/delete for every item type.
 package tui
 
@@ -50,6 +50,8 @@ type model struct {
 
 	addons        []store.Addon
 	showAddonDefs bool
+	showAllComps  bool
+	scanning      bool // the Completions tab is loading in the background
 	reveal        map[string]bool
 	revealAll     bool
 	snapInfo      map[string]string
@@ -66,6 +68,10 @@ type actionMsg struct {
 	selKey string
 }
 type snapInfoMsg struct{ id, md string }
+type compRowsMsg struct {
+	rows []row
+	err  error
+}
 type editorDoneMsg struct {
 	err    error
 	reload []int
@@ -181,6 +187,18 @@ func (m *model) selectionChanged() tea.Cmd {
 func (m *model) switchTab(t int) tea.Cmd {
 	m.tab = (t + tabCount) % tabCount
 	m.focusDetail, m.filtering = false, false
+	if m.tab == tabCompletions && !m.loaded[m.tab] {
+		// The scan reads every command on PATH (about a second): never block the UI for it.
+		if m.scanning {
+			return m.selectionChanged()
+		}
+		m.scanning, m.errs[m.tab] = true, ""
+		p, all := m.p, m.showAllComps
+		return tea.Batch(m.selectionChanged(), func() tea.Msg {
+			rows, err := completionRows(p, all)
+			return compRowsMsg{rows: rows, err: err}
+		})
+	}
 	if !m.loaded[m.tab] {
 		if err := m.loadTab(m.tab); err != nil {
 			m.errs[m.tab] = err.Error()
@@ -263,6 +281,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.snapInfo[msg.id] = msg.md
 		m.detailKey = ""
 		return m, nil
+	case compRowsMsg:
+		m.scanning = false
+		if m.loaded[tabCompletions] {
+			return m, nil // a synchronous reload got there first
+		}
+		if msg.err != nil {
+			m.errs[tabCompletions] = msg.err.Error()
+			return m, nil
+		}
+		m.rows[tabCompletions], m.loaded[tabCompletions], m.errs[tabCompletions] = msg.rows, true, ""
+		return m, m.selectionChanged()
 	}
 
 	if m.modal != nil {
@@ -344,7 +373,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.switchTab(m.tab + 1)
 	case "shift+tab", "left", "h":
 		return m.switchTab(m.tab - 1)
-	case "1", "2", "3", "4", "5", "6", "7":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		return m.switchTab(int(s[0] - '1'))
 	case "j", "down":
 		m.cursor[m.tab]++
@@ -415,7 +444,14 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.selectKey(key)
 			return m.selectionChanged()
 		}
+	case "i":
+		if m.tab == tabCompletions {
+			return m.importComp(m.selected())
+		}
 	case "A":
+		if m.tab == tabCompletions {
+			return m.toggleAllComps()
+		}
 		if m.tab == tabAliases || m.tab == tabFunctions {
 			m.showAddonDefs = !m.showAddonDefs
 			m.loadTab(m.tab)
@@ -517,8 +553,58 @@ func (m *model) toggle() tea.Cmd {
 		m.setStatus("zoxide directories have no on/off — d forgets, x excludes forever (F1)", true)
 	case r.snap != nil:
 		m.setStatus("snapshots have no on/off — r restores, d deletes (F1)", true)
+	case r.comp != nil:
+		switch r.comp.State {
+		case store.CompActive, store.CompDisabled:
+			on := r.comp.State == store.CompDisabled
+			cmds, err := store.SetCompletionEnabled(m.p, r.name, on)
+			return act(fmt.Sprintf("%s %s — new shells (exec zsh)", strings.Join(cmds, ", "), onWord(on)), err, tabCompletions)
+		case store.CompAvailable, store.CompGeneratable:
+			return m.importComp(r)
+		}
+		m.setStatus(r.name+" has no known completion", true)
 	}
 	return nil
+}
+
+// importComp imports the selected completion in the background: a generator may run for up to 20 s.
+func (m *model) importComp(r *row) tea.Cmd {
+	if r == nil || r.comp == nil {
+		return nil
+	}
+	switch c := r.comp; {
+	case c.State == store.CompAvailable, c.State == store.CompGeneratable, c.Owned && c.State == store.CompActive:
+	case c.State == store.CompDisabled:
+		m.setStatus(r.name+" is disabled — space enables it", true)
+		return nil
+	default:
+		m.setStatus(r.name+" has nothing to import ("+c.State+")", true)
+		return nil
+	}
+	m.setStatus("importing "+r.name+"…", false)
+	p, name := m.p, r.name
+	return func() tea.Msg {
+		it, err := store.NewCompletionImporter(p).Import(name)
+		status := ""
+		if err == nil {
+			status = fmt.Sprintf("%s imported (%s) — active in new shells (exec zsh)", strings.Join(it.Commands, ", "), it.Kind)
+			if !it.Enabled {
+				status = name + " imported, still disabled — space enables it"
+			}
+		}
+		return actionMsg{status: status, err: err, reload: []int{tabCompletions}, tab: -1, selKey: "comp:" + name}
+	}
+}
+
+func (m *model) toggleAllComps() tea.Cmd {
+	m.showAllComps = !m.showAllComps
+	m.loadTab(tabCompletions)
+	if m.showAllComps {
+		m.setStatus("showing every command, also active ones and those without completion", false)
+	} else {
+		m.setStatus("showing what can be imported, disabled or was imported by msh", false)
+	}
+	return m.selectionChanged()
 }
 
 func onWord(on bool) string {
@@ -530,6 +616,8 @@ func onWord(on bool) string {
 
 func (m *model) add() tea.Cmd {
 	switch m.tab {
+	case tabCompletions:
+		return m.importComp(m.selected())
 	case tabAddons:
 		m.modal = newForm("New addon", "addon", []*field{
 			newField("Name", "", "lowercase-with-dashes"),
@@ -755,6 +843,15 @@ func (m *model) remove() tea.Cmd {
 		m.confirm("Forget "+m.p.Tilde(d.Path)+"?", "zoxide forgets it until you visit it again.\nUse x to exclude it forever.", false, func() tea.Cmd {
 			return act("forgot "+m.p.Tilde(d.Path), store.RemoveDir(d.Path), tabDirs)
 		})
+	case r.comp != nil && !r.comp.Owned:
+		m.setStatus(r.name+"'s completion was not imported by msh — space disables it instead", true)
+	case r.comp != nil:
+		name := r.name
+		m.confirm("Delete the imported completion for "+name+"?", "Removes the file msh imported into "+m.p.Tilde(m.p.CompletionsDir())+
+			".\nTip: space disables it instead.", true, func() tea.Cmd {
+			cmds, err := store.RemoveCompletion(m.p, name)
+			return act("deleted the completion for "+strings.Join(cmds, ", "), err, tabCompletions)
+		})
 	case r.snap != nil:
 		id := r.snap.ID
 		m.confirm("Delete snapshot "+id+"?", "This backup is removed permanently from "+m.p.Tilde(m.p.Backup)+".", true, func() tea.Cmd {
@@ -864,6 +961,9 @@ func (m *model) runPalette(cmd, arg string) tea.Cmd {
 		m.filter[m.tab] = ""
 		return m.selectionChanged()
 	case "all":
+		if m.tab == tabCompletions {
+			return m.toggleAllComps()
+		}
 		m.showAddonDefs = !m.showAddonDefs
 		m.loaded[tabAliases], m.loaded[tabFunctions] = false, false
 		m.loadTab(m.tab)
@@ -975,7 +1075,11 @@ func (m *model) listView(w, h int) string {
 		lines = append(lines, sStatusEr.Render("✘ "+e))
 	}
 	if len(vis) == 0 && m.errs[m.tab] == "" {
-		lines = append(lines, "", sHint.Render(emptyHint(m.tab, m.filter[m.tab] != "")))
+		hint := emptyHint(m.tab, m.filter[m.tab] != "")
+		if m.tab == tabCompletions && m.scanning {
+			hint = "scanning the commands on PATH…"
+		}
+		lines = append(lines, "", sHint.Render(hint))
 	}
 	rowsH := h - 3
 	start := m.offset[m.tab]
@@ -1005,6 +1109,8 @@ func emptyHint(t int, filtered bool) string {
 		return "zoxide has no directories yet — cd around, or press a"
 	case tabSnapshots:
 		return "no snapshots yet — press a to create one"
+	case tabCompletions:
+		return "nothing to import or switch on — A shows every command"
 	}
 	return "nothing here"
 }
@@ -1020,6 +1126,8 @@ func (m *model) rowLine(r *row, sel bool, w int) string {
 		mark = sStatusEr.Render("✘ ")
 	case r.snap != nil:
 		mark = sRowDesc.Render("◷ ")
+	case r.comp != nil && r.comp.State != store.CompNone:
+		mark = sRO.Render("+ ")
 	case r.dir != nil:
 		mark = sRowDesc.Render("▸ ")
 	}
