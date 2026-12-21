@@ -125,6 +125,22 @@ writes to `~/.local/share/msh/completions`. That directory is last in fpath, so 
 never shadows another completion. Completions a startup file registers with a plain
 `compdef` call are not visible to `scan`.
 
+### Configs of installed programs
+
+```sh
+msh configs scan                   # programs with configs, hand-edited ones first
+msh configs scan --state touched   # only those with evidence of a hand edit
+msh configs scan --all --json      # also packages whose /etc files are all unchanged
+```
+
+`scan` reads file names and times only, never contents. A program is *touched* when
+there is evidence of a hand edit: an editor backup (`file~`), a hand-made copy
+(`waybar-backup`, `old-2025/` inside), an editor command in the shell history, the
+same path in a dotfiles repo in `~`, a file msh installs, or an `/etc` file pacman
+reports as changed from the package default. *present* means a user config exists
+with no such evidence; *configurable* means only unchanged `/etc` files. Backup
+folders (`~/.BACKUP`, `~/.config-backup`) and caches are not listed.
+
 ### Snapshots from the shell
 
 ```sh
