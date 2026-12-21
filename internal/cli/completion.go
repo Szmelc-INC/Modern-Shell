@@ -171,6 +171,8 @@ func candidates(c *Ctx, kind string) []string {
 		for i, s := range snaps {
 			out = append(out, s.ID+"\t#"+fmt.Sprint(i+1)+" "+s.Created+" "+s.Reason)
 		}
+	case "completion-import", "completion-off", "completion-on", "completion-owned":
+		out = completionCandidates(c, kind)
 	case "shell":
 		out = []string{"zsh", "bash", "fish"}
 	case "tab":

@@ -94,12 +94,34 @@ msh env set PAGER less
 msh secret set GITHUB_TOKEN          # hidden prompt, stored mode 600, masked in lists
 msh dir list -n 10                   # zoxide database
 msh snapshot create -l before-experiment
+msh completions scan                 # installed commands that lack tab completion
 msh wizard                           # check deps + installation
 msh completion zsh|bash|fish
 ```
 
 Every command has colored `--help`; global flags: `--json`, `--no-color`
 (or `NO_COLOR=1`), `-y/--yes`.
+
+### Completions for everything installed
+
+```sh
+msh completions scan               # summary + what can be imported (--json, --state STATE)
+msh completions import docker just # or: import --all; run again to refresh
+msh completions list               # imported and disabled ones, with their origin
+msh completions disable docker     # also works for completions msh did not import
+msh completions enable docker
+msh completions remove docker      # imported ones only
+exec zsh                           # changes apply to new shells
+```
+
+`scan` only reads files and never runs the programs it finds. A command is *active*
+(completed from fpath), *available* (a zsh file outside fpath, or a bash one that
+works through `bashcompinit`), *generatable* (a known tool can print its own),
+*disabled* or *none*. `import` copies or wraps the file, or runs the generator from a
+fixed built-in list (no shell, no stdin, time and size limits, output checked), and
+writes to `~/.local/share/msh/completions`. That directory is last in fpath, so it
+never shadows another completion. Completions a startup file registers with a plain
+`compdef` call are not visible to `scan`.
 
 ### Snapshots from the shell
 
@@ -125,6 +147,7 @@ snapshot rm [id|#...]        # picker + confirmation
     ├── addons/              your addons (same name = override)
     ├── aliases.zsh env.zsh secrets.zsh functions/
     └── local.zsh            machine-specific, sourced last
+~/.local/share/msh/          completions imported by `msh completions`
 ~/.BACKUP/msh/<id>/          snapshots (mode 700)
 ```
 

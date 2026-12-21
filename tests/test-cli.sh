@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 export HOME=$tmp/home XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= NO_COLOR=1 SHELL=/bin/zsh
 export _ZO_DATA_DIR=$tmp/zoxide
-unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP ZDOTDIR
+unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP MSH_DATA ZDOTDIR
 mkdir -p "$HOME" "$_ZO_DATA_DIR"
 ok() { echo "ok - $*"; }
 nok() { echo "not ok - $*"; exit 1; }

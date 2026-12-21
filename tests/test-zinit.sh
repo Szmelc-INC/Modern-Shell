@@ -10,7 +10,7 @@ tmp=$(mktemp -d)
 sock="msh-zi-$$"
 trap 'tmux -L "$sock" kill-server 2>/dev/null; chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 export HOME=$tmp/home XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= SHELL=/bin/zsh NO_COLOR=1
-unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP ZDOTDIR ZINIT_HOME
+unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP MSH_DATA ZDOTDIR ZINIT_HOME
 mkdir -p "$HOME/.local/share"
 cp -a "$src_zinit" "$HOME/.local/share/zinit"
 bash "$repo/install.sh" -y --no-deps --no-chsh --no-binary >/dev/null 2>&1

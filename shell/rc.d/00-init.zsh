@@ -8,6 +8,7 @@ export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 export MSH_HOME="${MSH_HOME:-$XDG_CONFIG_HOME/msh}"
 export MSH_USER="${MSH_USER:-$MSH_HOME/user}"
 export MSH_CACHE="${MSH_CACHE:-$XDG_CACHE_HOME/msh}"
+export MSH_DATA="${MSH_DATA:-$XDG_DATA_HOME/msh}"
 export MSH_BACKUP="${MSH_BACKUP:-$HOME/.BACKUP/msh}"
 [[ -d $MSH_CACHE ]] || mkdir -p -- "$MSH_CACHE"
 
@@ -28,6 +29,9 @@ export EDITOR VISUAL PAGER
 typeset -U path fpath
 path=("$HOME/.local/bin" "$MSH_HOME/bin" $path)
 fpath=("$MSH_HOME/functions" "$MSH_HOME/completions" "$MSH_USER/completions" $fpath)
+# Completions imported by `msh completions` only fill gaps: last, so they never
+# shadow a function shipped by zsh, a package or a plugin.
+fpath+=("$MSH_DATA/completions")
 
 # ── Output helpers shared by every addon ────────────────────────────────────
 # Colors are disabled when NO_COLOR is set or stdout is not a terminal.

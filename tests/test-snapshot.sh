@@ -5,7 +5,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # The shell running the tests may export the real paths: never touch the real ~/.BACKUP/msh.
-unset MSH_USER MSH_CACHE MSH_BACKUP XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME ZDOTDIR
+unset MSH_USER MSH_CACHE MSH_BACKUP MSH_DATA XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME ZDOTDIR
 export HOME=$tmp/home NO_COLOR=1 MSH_YES=1
 export MSH_HOME=$HOME/.config/msh MSH_TARGETS=$repo/shell/targets.list
 mkdir -p "$HOME/.config/msh/user" "$HOME/.zsh"

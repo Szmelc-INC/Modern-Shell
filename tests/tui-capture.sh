@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 sock="msh-cap-$$"
 trap 'tmux -L "$sock" kill-server 2>/dev/null; chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 export HOME=$tmp/home XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= SHELL=/bin/zsh _ZO_DATA_DIR=$tmp/zo
-unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP NO_COLOR
+unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP MSH_DATA NO_COLOR
 mkdir -p "$HOME" "$_ZO_DATA_DIR"
 bash "$repo/install.sh" -y --no-deps --no-chsh >/dev/null 2>&1
 msh=$HOME/.local/bin/msh
