@@ -156,8 +156,8 @@ func TestGeneratorLimits(t *testing.T) {
 	genTimeout, genMaxSize = 500*time.Millisecond, 4096
 	defer func() { genTimeout, genMaxSize = oldT, oldM }()
 	for name, c := range map[string]struct{ body, want string }{
-		"slow":  {"/bin/sleep 30 & /bin/sleep 30", "timed out"},
-		"huge":  {"/usr/bin/yes '#compdef huge'", "too large"},
+		"slow":  {"while :; do :; done & while :; do :; done", "timed out"},
+		"huge":  {"while :; do echo '#compdef huge'; done", "too large"},
 		"junk":  {"echo usage: junk", "not a zsh completion"},
 		"other": {"echo '#compdef else'", "something else"},
 		"fails": {"echo '#compdef fails'; echo boom >&2; exit 3", "boom"},
