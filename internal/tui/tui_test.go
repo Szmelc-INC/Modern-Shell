@@ -15,7 +15,7 @@ import (
 func testModel(t *testing.T) *model {
 	t.Helper()
 	shell, _ := filepath.Abs("../../shell")
-	p := store.Paths{Home: shell, User: t.TempDir(), Backup: t.TempDir(), HomeDir: t.TempDir()}
+	p := store.Paths{Home: shell, User: t.TempDir(), Backup: t.TempDir(), HomeDir: t.TempDir(), Data: t.TempDir(), Cache: t.TempDir()}
 	os.MkdirAll(filepath.Join(p.User, "functions"), 0o755)
 	m := newModel(p)
 	m.loadTab(tabAddons)
@@ -75,7 +75,16 @@ func checkWidth(t *testing.T, view string, w int, ctx string) {
 	}
 }
 
+// isolatedCompletions gives the Completions tab an empty machine: PATH and fpath under root.
+func isolatedCompletions(t *testing.T) (root string) {
+	root = t.TempDir()
+	t.Setenv("PATH", filepath.Join(root, "pfx/bin")+":"+os.Getenv("PATH"))
+	t.Setenv("MSH_FPATH", filepath.Join(root, "fp"))
+	return root
+}
+
 func TestRenderEveryTabAndSize(t *testing.T) {
+	isolatedCompletions(t)
 	m := testModel(t)
 	for _, size := range [][2]int{{120, 36}, {80, 24}, {200, 50}, {60, 20}} {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -213,5 +222,87 @@ func TestPaletteSwitchesTab(t *testing.T) {
 	press(m, "enter")
 	if m.tab != tabSecrets {
 		t.Fatalf("tab = %d", m.tab)
+	}
+}
+
+func writeFile(t *testing.T, path, data string, mode os.FileMode) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte(data), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func compRowOf(m *model, cmd string) *row {
+	for i := range m.rows[tabCompletions] {
+		if r := &m.rows[tabCompletions][i]; r.name == cmd {
+			return r
+		}
+	}
+	return nil
+}
+
+func TestCompletionsTabLifecycleThroughKeys(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", filepath.Join(root, "pfx/bin"))
+	t.Setenv("MSH_FPATH", filepath.Join(root, "fp"))
+	writeFile(t, filepath.Join(root, "pfx/bin/vendtool"), "#!/bin/sh\nexit 0\n", 0o755)
+	writeFile(t, filepath.Join(root, "pfx/share/zsh/site-functions/_vendtool"), "#compdef vendtool\n_files\n", 0o644)
+	m := testModel(t)
+
+	press(m, "8")
+	if m.tab != tabCompletions {
+		t.Fatalf("key 8 went to tab %d", m.tab)
+	}
+	r := compRowOf(m, "vendtool")
+	if r == nil || r.comp.State != store.CompAvailable || r.on != nil {
+		t.Fatalf("vendtool should be listed as available: %+v", r)
+	}
+	m.selectKey("comp:vendtool")
+	if !strings.Contains(m.detailMD(m.selected()), "not imported yet") {
+		t.Error("details do not explain the state")
+	}
+
+	press(m, "a")
+	if r = compRowOf(m, "vendtool"); r == nil || r.comp.State != store.CompActive || !r.comp.Owned || r.comp.imported == nil {
+		t.Fatalf("import did not make it active and owned: %+v (status %q)", r, m.status)
+	}
+	if _, err := os.Stat(filepath.Join(m.p.CompletionsDir(), "_vendtool")); err != nil {
+		t.Fatal("imported file missing:", err)
+	}
+
+	press(m, "space")
+	if r = compRowOf(m, "vendtool"); r == nil || r.comp.State != store.CompDisabled || *r.on {
+		t.Fatalf("space did not disable: %+v (status %q)", r, m.status)
+	}
+	press(m, "space")
+	if r = compRowOf(m, "vendtool"); r == nil || r.comp.State != store.CompActive {
+		t.Fatalf("space did not enable again: %+v (status %q)", r, m.status)
+	}
+
+	press(m, "d")
+	if _, ok := m.modal.(*confirmModal); !ok {
+		t.Fatal("delete must ask for confirmation")
+	}
+	press(m, "y")
+	if r = compRowOf(m, "vendtool"); r == nil || r.comp.State != store.CompAvailable || r.comp.Owned {
+		t.Fatalf("delete did not return it to available: %+v (status %q)", r, m.status)
+	}
+
+	// Active completions msh did not import are hidden until A, and d refuses them.
+	writeFile(t, filepath.Join(root, "fp/_own"), "#compdef own\n", 0o644)
+	writeFile(t, filepath.Join(root, "pfx/bin/own"), "#!/bin/sh\n", 0o755)
+	press(m, "f5")
+	if compRowOf(m, "own") != nil {
+		t.Fatal("foreign active completion listed by default")
+	}
+	press(m, "A")
+	if compRowOf(m, "own") == nil {
+		t.Fatal("A does not show every command")
+	}
+	m.selectKey("comp:own")
+	press(m, "d")
+	if m.modal != nil || !m.statusErr {
+		t.Fatal("d must refuse a completion msh did not import")
 	}
 }

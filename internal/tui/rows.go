@@ -2,7 +2,9 @@ package tui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/Szmelc-INC/Modern-Shell/internal/store"
 )
@@ -15,10 +17,11 @@ const (
 	tabSecrets
 	tabDirs
 	tabSnapshots
+	tabCompletions
 	tabCount
 )
 
-var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots"}
+var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions"}
 
 // TabNames lists tab ids for --tab and completion.
 func TabNames() []string {
@@ -55,7 +58,17 @@ type row struct {
 	def   *store.Def
 	dir   *store.Dir
 	snap  *store.Snapshot
+	comp  *compRow
 }
+
+// compRow is one command from the completion scan, with its import record if msh imported it.
+type compRow struct {
+	store.CommandCompletion
+	imported *store.ImportedCompletion
+}
+
+// compOrder lists what needs attention first.
+var compOrder = map[string]int{store.CompAvailable: 0, store.CompGeneratable: 1, store.CompDisabled: 2, store.CompActive: 3, store.CompNone: 4}
 
 func boolp(b bool) *bool { return &b }
 
@@ -145,10 +158,67 @@ func (m *model) loadTab(t int) error {
 			s := &snaps[i]
 			rows = append(rows, row{key: "snap:" + s.ID, name: s.ID, value: s.Size, desc: s.Reason, user: true, snap: s})
 		}
+	case tabCompletions:
+		var err error
+		if rows, err = completionRows(m.p, m.showAllComps); err != nil {
+			m.rows[t] = nil
+			return err
+		}
 	}
 	m.rows[t] = rows
 	m.loaded[t] = true
 	return nil
+}
+
+// completionRows lists what can be acted on: importable, disabled and msh-imported
+// commands; with all also every active one and those with nothing known.
+// It only reads p, so it can run in the background.
+func completionRows(p store.Paths, all bool) ([]row, error) {
+	scan, err := store.ScanCompletions(p)
+	if err != nil {
+		return nil, err
+	}
+	imported, _, err := store.ListImported(p)
+	if err != nil {
+		return nil, err
+	}
+	byCmd := map[string]*store.ImportedCompletion{}
+	for i := range imported {
+		for _, c := range imported[i].Commands {
+			byCmd[c] = &imported[i]
+		}
+	}
+	sort.SliceStable(scan, func(i, j int) bool {
+		if a, b := compOrder[scan[i].State], compOrder[scan[j].State]; a != b {
+			return a < b
+		}
+		return scan[i].Command < scan[j].Command
+	})
+	var rows []row
+	for _, c := range scan {
+		switch c.State {
+		case store.CompAvailable, store.CompGeneratable, store.CompDisabled:
+		default:
+			if !c.Owned && !all {
+				continue
+			}
+		}
+		cr := &compRow{CommandCompletion: c, imported: byCmd[c.Command]}
+		var on *bool
+		switch c.State {
+		case store.CompActive:
+			on = boolp(true)
+		case store.CompDisabled:
+			on = boolp(false)
+		}
+		desc := c.Kind
+		if c.Owned {
+			desc = strings.TrimSpace("imported " + desc)
+		}
+		rows = append(rows, row{key: "comp:" + c.Command, name: c.Command, value: c.State, desc: desc, on: on,
+			source: "completion", user: c.Owned, comp: cr})
+	}
+	return rows, nil
 }
 
 func (m *model) addonDefRows(kind store.Kind) []row {
@@ -310,6 +380,29 @@ func (m *model) detailMD(r *row) string {
 			w("*loading contents…*\n")
 		}
 		w("\n`r` restore (full revert) · `d` delete\n")
+	case r.comp != nil:
+		c := r.comp
+		w("# %s\n\n- **state** %s\n", c.Command, compStateMD(c.State))
+		if c.Kind != "" {
+			w("- **kind** %s\n", c.Kind)
+		}
+		if c.Source != "" {
+			w("- **from** %s\n", code(m.p.Tilde(c.Source)))
+		}
+		if c.Path != "" {
+			w("- **command** %s\n", code(m.p.Tilde(c.Path)))
+		}
+		if it := c.imported; it != nil {
+			w("\n## Imported by msh\n\n- **file** %s\n- **origin** %s\n- **when** %s\n", code(it.File), code(m.p.Tilde(it.Origin)),
+				it.Imported.Local().Format(time.DateTime))
+			if len(it.Commands) > 1 {
+				w("- **covers** %s\n", strings.Join(it.Commands, ", "))
+			}
+			if it.Note != "" {
+				w("- **note** %s — `a` imports it again\n", it.Note)
+			}
+		}
+		w("\n%s\n", compKeysMD(c))
 	}
 	return b.String()
 }
@@ -365,9 +458,39 @@ func (m *model) itemHelp(r *row) string {
 	case r.fn != nil:
 		return fmt.Sprintf("# Function %s\n\n%s\n\nCall it as %s. `e` edits here, `E` opens %s in $EDITOR.\n\n---\n\n",
 			r.name, orNone(r.fn.Desc), code(r.name+" [args]"), code(m.p.Tilde(r.fn.File)))
+	case r.comp != nil:
+		return fmt.Sprintf("# Completion for %s\n\nState **%s**. %s\n\n---\n\n", r.name, r.comp.State, compKeysMD(r.comp))
 	case r.snap != nil:
 		return fmt.Sprintf("# Snapshot %s\n\nRestoring replaces every saved path with this copy and removes paths that did not exist then. "+
 			"A `pre-restore` snapshot is taken first.\n\n---\n\n", r.snap.ID)
 	}
 	return ""
+}
+
+func compStateMD(s string) string {
+	switch s {
+	case store.CompActive:
+		return "● **active**"
+	case store.CompDisabled:
+		return "○ **disabled**"
+	case store.CompAvailable, store.CompGeneratable:
+		return "+ **" + s + "** (not imported yet)"
+	}
+	return "· **" + s + "**"
+}
+
+// compKeysMD says what the keys do for this row.
+func compKeysMD(c *compRow) string {
+	switch c.State {
+	case store.CompAvailable, store.CompGeneratable:
+		return "`a` or `space` imports it — active in new shells (`exec zsh`)."
+	case store.CompDisabled:
+		return "`space` enables it again."
+	case store.CompActive:
+		if c.Owned {
+			return "`space` disables it · `a` imports it again (refresh) · `d` deletes the imported file."
+		}
+		return "`space` disables it (masked after compinit; the file stays where it is)."
+	}
+	return "Nothing known for this command."
 }

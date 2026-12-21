@@ -17,12 +17,12 @@ import (
 func Root(version string) *Command {
 	root := &Command{
 		Name:    "msh",
-		Summary: "Modern Shell — manage your zsh: addons, aliases, functions, env, secrets, dirs, snapshots",
+		Summary: "Modern Shell — manage your zsh: addons, aliases, functions, env, secrets, dirs, snapshots, completions",
 		Usage:   "[command] [flags]",
 		Long: `Without a command, msh opens the interactive TUI (F1 = help, ? = keys, : = commands).
 Every change is written to your layer in ~/.config/msh/user and applies to new shells
 (run 'reload' or 'exec zsh' in an open one).`,
-		Flags: []Flag{{Long: "tab", Short: "t", Arg: "TAB", Help: "TUI: start on a tab (addons, aliases, functions, env, secrets, dirs, snapshots)"}},
+		Flags: []Flag{{Long: "tab", Short: "t", Arg: "TAB", Help: "TUI: start on a tab (addons, aliases, functions, env, secrets, dirs, snapshots, completions)"}},
 		Examples: []string{
 			"msh                         # open the TUI",
 			"msh addon list --json",

@@ -79,7 +79,7 @@ are sourced last via `MSH_EXTERNAL_SECRETS` and **never read, copied or modified
 
 ## Using `msh`
 
-`msh` with no arguments opens the TUI. Keys: `tab`/`1-7` tabs · `↑↓` move ·
+`msh` with no arguments opens the TUI. Keys: `tab`/`1-8` tabs · `↑↓` move ·
 `space` on/off · `a` add · `e` edit · `d` delete · `/` filter · `:` command palette ·
 **`F1` help for whatever is selected or open** · `?` all keys · `q` quit.
 Enter on a directory in the *Dirs* tab `cd`s your shell there.
@@ -112,6 +112,7 @@ msh completions disable docker     # also works for completions msh did not impo
 msh completions enable docker
 msh completions remove docker      # imported ones only
 exec zsh                           # changes apply to new shells
+msh -t completions                 # the same in the TUI: a import · space on/off · d delete · A all
 ```
 
 `scan` only reads files and never runs the programs it finds. A command is *active*
