@@ -55,6 +55,7 @@ Every change is written to your layer in ~/.config/msh/user and applies to new s
 		dirCmd(),
 		snapshotCmd(),
 		completionsCmd(),
+		configsCmd(),
 		{Name: "wizard", Summary: "Check the installation and dependencies", Run: wizard},
 		{Name: "paths", Summary: "Show where msh keeps everything", Run: paths},
 		{Name: "update", Aliases: []string{"install"}, Summary: "Re-run the installer from the recorded source (takes a snapshot first)",
