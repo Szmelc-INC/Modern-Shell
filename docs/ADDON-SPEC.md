@@ -11,6 +11,7 @@ here, so following this spec is what makes an addon show up nicely in the TUI.
 | `MSH_HOME`   | `${XDG_CONFIG_HOME:-~/.config}/msh` | installer (refreshed on upgrade)   |
 | `MSH_USER`   | `$MSH_HOME/user`                    | **you** (never overwritten)        |
 | `MSH_CACHE`  | `${XDG_CACHE_HOME:-~/.cache}/msh`   | runtime                            |
+| `MSH_DATA`   | `${XDG_DATA_HOME:-~/.local/share}/msh` | `msh completions`: imported files (`completions/`, last in fpath), `completions.off/`, `completions.mask`, index |
 | `MSH_BACKUP` | `~/.BACKUP/msh`                     | `snapshot` addon                   |
 
 > The Shell Integration Bible puts everything under `~/.zsh/`. Modern Shell
@@ -48,7 +49,7 @@ $MSH_HOME/
 |-----------------------|----------------------------------------------------------------|
 | `00-init.zsh`         | env, XDG, PATH/fpath, output helpers, `user/msh.conf`          |
 | `10-zinit.zsh`        | zinit + plugins (p10k, fzf-tab, completions, fsh, autosuggest) |
-| `20-completion.zsh`   | `compinit` (24h cached dump) + zstyles                         |
+| `20-completion.zsh`   | `compinit` (24h cached dump, rebuilt after `msh completions` changes), mask, zstyles |
 | `30-history.zsh`      | history options                                                |
 | `40-keybinds.zsh`     | `bindkey`                                                      |
 | `50-addons.zsh`       | sources every **enabled** addon                                |
@@ -151,6 +152,7 @@ User functions: `user/functions/<name>.zsh` contains `# DESC: …` then the full
 | Env       | `#off#` marker in `user/env.zsh`                                      |
 | Secret    | `#off#` marker in `user/secrets.zsh`                                  |
 | Directory | zoxide has no on/off: add, remove, or exclude via `_ZO_EXCLUDE_DIRS`  |
+| Completion | imported: file moved to `completions.off/`; others: `completions.mask`, unset after `compinit` |
 | Snapshot  | no on/off: create, restore, remove                                    |
 
 Changes apply to **new** shells; run `reload` (= `exec zsh`) in an open one.

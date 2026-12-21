@@ -15,6 +15,7 @@ type Paths struct {
 	User    string // $MSH_USER — the user's layer (never overwritten)
 	Cache   string
 	Backup  string // snapshot storage
+	Data    string // $MSH_DATA — files msh generates for the user (imported completions)
 	Source  string // repo/install source recorded by install.sh (may be empty)
 	HomeDir string
 }
@@ -29,11 +30,13 @@ func DefaultPaths() Paths {
 		return def
 	}
 	cfg := env("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	data := env("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	cache := env("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	p := Paths{HomeDir: home}
 	p.Home = env("MSH_HOME", filepath.Join(cfg, "msh"))
 	p.User = env("MSH_USER", filepath.Join(p.Home, "user"))
 	p.Cache = env("MSH_CACHE", filepath.Join(cache, "msh"))
+	p.Data = env("MSH_DATA", filepath.Join(data, "msh"))
 	p.Backup = env("MSH_BACKUP", filepath.Join(home, ".BACKUP", "msh"))
 	if b, err := os.ReadFile(filepath.Join(p.Home, ".source")); err == nil {
 		p.Source = strings.TrimSpace(string(b))

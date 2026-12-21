@@ -6,7 +6,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp/home XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= NO_COLOR=1 SHELL=/bin/zsh
-unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP ZDOTDIR
+unset MSH_HOME MSH_USER MSH_CACHE MSH_BACKUP MSH_DATA ZDOTDIR
 mkdir -p "$HOME/.zsh"
 printf 'echo old-rc\n' > "$HOME/.zshrc"
 printf 'export FAKE_SECRET=from-secure\n' > "$HOME/.zsh/secure.zsh"

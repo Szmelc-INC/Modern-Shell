@@ -29,6 +29,7 @@ Every change is written to your layer in ~/.config/msh/user and applies to new s
 			"msh alias add gs 'git status -sb' -d 'short git status'",
 			"msh secret set OPENAI_API_KEY   # prompts without echo",
 			"msh snapshot create -l before-experiment",
+			"msh completions scan        # what could complete but does not",
 		},
 	}
 	root.Run = func(c *Ctx, args []string) error {
@@ -53,6 +54,7 @@ Every change is written to your layer in ~/.config/msh/user and applies to new s
 		managedCmd(store.KindSecret),
 		dirCmd(),
 		snapshotCmd(),
+		completionsCmd(),
 		{Name: "wizard", Summary: "Check the installation and dependencies", Run: wizard},
 		{Name: "paths", Summary: "Show where msh keeps everything", Run: paths},
 		{Name: "update", Aliases: []string{"install"}, Summary: "Re-run the installer from the recorded source (takes a snapshot first)",
@@ -971,7 +973,7 @@ func wizard(c *Ctx, args []string) error {
 
 func paths(c *Ctx, args []string) error {
 	m := map[string]string{
-		"home": c.P.Home, "user": c.P.User, "cache": c.P.Cache, "backup": c.P.Backup, "source": c.P.Source,
+		"home": c.P.Home, "user": c.P.User, "cache": c.P.Cache, "backup": c.P.Backup, "data": c.P.Data, "completions": c.P.CompletionsDir(), "source": c.P.Source,
 		"aliases": c.P.AliasesFile(), "env": c.P.EnvFile(), "secrets": c.P.SecretsFile(),
 		"functions": c.P.FunctionsDir(), "addons": c.P.AddonsDir(), "user_addons": c.P.UserAddonsDir(),
 		"addon_state": c.P.AddonState(), "config": c.P.ConfFile(), "local": c.P.LocalFile(),

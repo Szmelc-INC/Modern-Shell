@@ -2,14 +2,26 @@
 
 autoload -Uz compinit
 _msh_zcd="$MSH_CACHE/zcompdump-${ZSH_VERSION}"
-# Rebuild the dump only if it is missing or older than 24h, else load cached.
-if [[ ! -s $_msh_zcd || -n $_msh_zcd(#qN.mh+24) ]]; then
+# Load the cached dump (-C) unless it is missing, older than 24h, or older than
+# the last `msh completions` change. A stale dump is deleted, not just re-checked:
+# compinit compares only the number of files, so a swap would go unnoticed.
+_msh_zcd_old=( "$_msh_zcd"(Nmh+24) )
+if [[ ! -s $_msh_zcd || "$MSH_DATA/completions" -nt $_msh_zcd ]] || (( $#_msh_zcd_old )); then
+  command rm -f -- "$_msh_zcd"
   compinit -i -d "$_msh_zcd"
 else
   compinit -C -d "$_msh_zcd"
 fi
-unset _msh_zcd
+unset _msh_zcd _msh_zcd_old
 (( $+functions[zinit] )) && zinit cdreplay -q   # replay compdefs collected by blockf
+
+# Completions msh does not own but the user switched off (`msh completions disable`).
+if [[ -s "$MSH_DATA/completions.mask" ]]; then
+  for _msh_c in "${(@f)$(<"$MSH_DATA/completions.mask")}"; do
+    [[ -n $_msh_c ]] && unset "_comps[$_msh_c]"
+  done
+  unset _msh_c
+fi
 
 # Colors for completion lists (same palette as ls/eza).
 if [[ -z $LS_COLORS ]] && (( $+commands[dircolors] )); then

@@ -11,13 +11,14 @@
 # | A program cannot change its parent shell's directory, so `msh` is wrapped:
 # | the TUI writes the chosen directory to a temp file and this function `cd`s
 # | there after the TUI exits. Every other `msh` subcommand passes straight through.
+# | MSH_FPATH tells `msh completions` which directories this shell completes from.
 
 # msh [args] — Modern Shell manager (TUI without args); follows directory jumps
 msh() {
   (( $+commands[msh] )) || { msh::err "msh binary not found — run the Modern Shell installer"; return 127; }
   local cdfile
-  cdfile=$(mktemp "${TMPDIR:-/tmp}/msh-cd.XXXXXX") || { command msh "$@"; return; }
-  MSH_CD_FILE=$cdfile command msh "$@"
+  cdfile=$(mktemp "${TMPDIR:-/tmp}/msh-cd.XXXXXX") || { MSH_FPATH=${(j.:.)fpath} command msh "$@"; return; }
+  MSH_CD_FILE=$cdfile MSH_FPATH=${(j.:.)fpath} command msh "$@"
   local rc=$? dir
   [[ -s $cdfile ]] && dir=$(<"$cdfile")
   rm -f -- "$cdfile"
