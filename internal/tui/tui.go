@@ -1,5 +1,5 @@
 // Package tui is the interactive `msh` interface: tabs for addons, aliases,
-// functions, env, secrets, zoxide dirs, snapshots, zsh completions and the Szmelc atlas, with context help (F1),
+// functions, env, secrets, zoxide dirs, snapshots, zsh completions, the Szmelc atlas and program configs, with context help (F1),
 // a command palette (:) and add/edit/toggle/delete for every item type.
 package tui
 
@@ -52,6 +52,7 @@ type model struct {
 	showAddonDefs bool
 	showAllComps  bool
 	szmelcMaybe   bool
+	showAllCfg    bool
 	szmelcFresh   bool           // next Szmelc load rebuilds the atlas cache
 	scanning      [tabCount]bool // a slow tab is loading in the background
 	reveal        map[string]bool
@@ -379,6 +380,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.switchTab(m.tab - 1)
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		return m.switchTab(int(s[0] - '1'))
+	case "0":
+		return m.switchTab(tabConfigs)
 	case "j", "down":
 		m.cursor[m.tab]++
 		return m.selectionChanged()
@@ -407,6 +410,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		if r := m.selected(); r != nil && r.szmelc != nil && isDir(r.szmelc.Where) {
 			return m.jumpTo(r.szmelc.Where)
+		}
+		if r := m.selected(); r != nil && r.cfg != nil && isDir(mainConfig(r.cfg)) {
+			return m.jumpTo(mainConfig(r.cfg))
 		}
 		m.focusDetail = true
 	case "/":
@@ -466,6 +472,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		if m.tab == tabSzmelc {
 			return m.toggleSzmelcMaybe()
+		}
+		if m.tab == tabConfigs {
+			return m.toggleAllCfg()
 		}
 		if m.tab == tabAliases || m.tab == tabFunctions {
 			m.showAddonDefs = !m.showAddonDefs
@@ -570,6 +579,8 @@ func (m *model) toggle() tea.Cmd {
 		m.setStatus("snapshots have no on/off — r restores, d deletes (F1)", true)
 	case r.szmelc != nil:
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
+	case r.cfg != nil:
+		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
 	case r.comp != nil:
 		switch r.comp.State {
 		case store.CompActive, store.CompDisabled:
@@ -613,6 +624,16 @@ func (m *model) importComp(r *row) tea.Cmd {
 	}
 }
 
+func (m *model) toggleAllCfg() tea.Cmd {
+	m.showAllCfg, m.loaded[tabConfigs] = !m.showAllCfg, false
+	if m.showAllCfg {
+		m.setStatus("also showing packages whose /etc files are all unchanged", false)
+	} else {
+		m.setStatus("showing programs with user configs or changed /etc files", false)
+	}
+	return m.switchTab(tabConfigs)
+}
+
 func (m *model) toggleSzmelcMaybe() tea.Cmd {
 	m.szmelcMaybe, m.loaded[tabSzmelc] = !m.szmelcMaybe, false
 	if m.szmelcMaybe {
@@ -630,6 +651,9 @@ func (m *model) slowLoader(t int) func() ([]row, error) {
 	case tabCompletions:
 		all := m.showAllComps
 		return func() ([]row, error) { return completionRows(p, all) }
+	case tabConfigs:
+		all := m.showAllCfg
+		return func() ([]row, error) { return configRows(p, all) }
 	case tabSzmelc:
 		maybe, fresh := m.szmelcMaybe, m.szmelcFresh
 		m.szmelcFresh = false
@@ -662,6 +686,9 @@ func (m *model) add() tea.Cmd {
 		return m.importComp(m.selected())
 	case tabSzmelc:
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
+		return nil
+	case tabConfigs:
+		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
 		return nil
 	case tabAddons:
 		m.modal = newForm("New addon", "addon", []*field{
@@ -804,8 +831,8 @@ func (m *model) edit(external bool) tea.Cmd {
 		return nil
 	}
 	switch {
-	case r.szmelc != nil:
-		where := r.szmelc.Where
+	case r.cfg != nil || r.szmelc != nil:
+		where := mainConfigOrWhere(r)
 		switch {
 		case where == "":
 			m.setStatus(r.name+" has no file to open", true)
@@ -903,6 +930,8 @@ func (m *model) remove() tea.Cmd {
 		})
 	case r.szmelc != nil:
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
+	case r.cfg != nil:
+		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
 	case r.comp != nil && !r.comp.Owned:
 		m.setStatus(r.name+"'s completion was not imported by msh — space disables it instead", true)
 	case r.comp != nil:
@@ -1029,6 +1058,9 @@ func (m *model) runPalette(cmd, arg string) tea.Cmd {
 		if m.tab == tabSzmelc {
 			return m.toggleSzmelcMaybe()
 		}
+		if m.tab == tabConfigs {
+			return m.toggleAllCfg()
+		}
 		m.showAddonDefs = !m.showAddonDefs
 		m.loaded[tabAliases], m.loaded[tabFunctions] = false, false
 		m.loadTab(m.tab)
@@ -1069,14 +1101,28 @@ func (m *model) runPalette(cmd, arg string) tea.Cmd {
 
 // ── view ──────────────────────────────────────────────────────────────────
 
-func (m *model) wide() bool     { return m.w >= 100 }
-func (m *model) listWidth() int { return max(m.w*44/100, 40) }
-func (m *model) logo() string   { return sLogo.Render("◆ msh") + " " }
-func (m *model) tabLabel(t int) string {
-	label := fmt.Sprintf("%d %s", t+1, tabTitles[t])
+func (m *model) wide() bool            { return m.w >= 100 }
+func (m *model) listWidth() int        { return max(m.w*44/100, 40) }
+func (m *model) logo() string          { return sLogo.Render("◆ msh") + " " }
+func (m *model) tabLabel(t int) string { return m.tabLabelAs(t, m.compactTabs()) }
+
+// compactTabs is true when the full tab bar does not fit: inactive tabs then show only their key.
+func (m *model) compactTabs() bool {
+	w := lipgloss.Width(m.logo())
+	for t := range tabCount {
+		w += lipgloss.Width(m.tabLabelAs(t, false))
+	}
+	return w > m.w
+}
+
+func (m *model) tabLabelAs(t int, compact bool) string {
+	label := fmt.Sprintf("%d %s", (t+1)%10, tabTitles[t])
 	count := ""
 	if m.loaded[t] {
 		count = " " + strconv.Itoa(len(m.rows[t]))
+	}
+	if compact && t != m.tab {
+		return sTab.Render(strconv.Itoa((t + 1) % 10))
 	}
 	if t == m.tab {
 		// No nested styles here: underline is applied per rune and would split escapes.
@@ -1178,6 +1224,8 @@ func emptyHint(t int, filtered bool) string {
 		return "nothing to import or switch on — A shows every command"
 	case tabSzmelc:
 		return "the atlas found nothing — A adds unsure matches"
+	case tabConfigs:
+		return "no user configs found — A adds packages with only /etc files"
 	}
 	return "nothing here"
 }
@@ -1195,6 +1243,10 @@ func (m *model) rowLine(r *row, sel bool, w int) string {
 		mark = sRowDesc.Render("◷ ")
 	case r.comp != nil && r.comp.State != store.CompNone:
 		mark = sRO.Render("+ ")
+	case r.cfg != nil && r.cfg.State == store.CfgTouched:
+		mark = sOn.Render("✎ ")
+	case r.cfg != nil && r.cfg.State == store.CfgPresent:
+		mark = sRowDesc.Render("· ")
 	case r.szmelc != nil && !r.szmelc.Sure:
 		mark = sRowDesc.Render("? ")
 	case r.szmelc != nil:
@@ -1404,4 +1456,11 @@ func dirListing(path string, limit int) string {
 		out = append(out, n)
 	}
 	return strings.Join(out, "\n")
+}
+
+func mainConfigOrWhere(r *row) string {
+	if r.cfg != nil {
+		return mainConfig(r.cfg)
+	}
+	return r.szmelc.Where
 }

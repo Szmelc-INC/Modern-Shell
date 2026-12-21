@@ -314,10 +314,10 @@ type paletteCmd struct{ name, desc string }
 var paletteCmds = []paletteCmd{
 	{"addons", "go to the Addons tab"}, {"aliases", "go to the Aliases tab"}, {"functions", "go to the Functions tab"},
 	{"env", "go to the Env tab"}, {"secrets", "go to the Secrets tab"}, {"dirs", "go to the Directories tab"},
-	{"snapshots", "go to the Snapshots tab"}, {"completions", "go to the Completions tab"}, {"szmelc", "go to the Szmelc tab"},
+	{"snapshots", "go to the Snapshots tab"}, {"completions", "go to the Completions tab"}, {"szmelc", "go to the Szmelc tab"}, {"configs", "go to the Configs tab"},
 	{"add", "add a new item here"}, {"edit", "edit the selection"}, {"delete", "delete the selection"},
 	{"toggle", "switch the selection on/off"}, {"filter", "filter <text>"}, {"clear", "clear the filter"},
-	{"all", "show/hide addon definitions (Completions: every command, Szmelc: unsure)"}, {"reveal", "reveal/hide all secrets"},
+	{"all", "show/hide addon definitions (Completions: every command, Szmelc: unsure, Configs: /etc-only)"}, {"reveal", "reveal/hide all secrets"},
 	{"snapshot", "create a snapshot: snapshot [label]"}, {"edit-config", "open user/msh.conf in $EDITOR"},
 	{"edit-local", "open user/local.zsh in $EDITOR"}, {"reload", "re-read everything from disk"},
 	{"help", "help for the current tab"}, {"keys", "key bindings"}, {"quit", "leave msh"},
