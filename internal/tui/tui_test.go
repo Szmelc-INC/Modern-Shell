@@ -350,3 +350,37 @@ func TestSzmelcTabWithoutAtlas(t *testing.T) {
 	}
 	checkWidth(t, m.View(), 120, "szmelc error")
 }
+
+func TestConfigsTab(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no pacman: user configs only
+	m := testModel(t)
+	t.Setenv("HISTFILE", filepath.Join(m.p.HomeDir, "nohist"))
+	cfg := filepath.Join(m.p.HomeDir, ".config")
+	writeFile(t, filepath.Join(cfg, "zqxed/main.conf"), "a", 0o644)
+	writeFile(t, filepath.Join(cfg, "zqxed/main.conf~"), "a", 0o644)
+	writeFile(t, filepath.Join(cfg, "zqxplain.ini"), "a", 0o644)
+
+	press(m, "0")
+	if m.tab != tabConfigs {
+		t.Fatalf("key 0 went to tab %d", m.tab)
+	}
+	rows := m.rows[tabConfigs]
+	if len(rows) != 2 || rows[0].name != "zqxed" || rows[0].cfg.State != store.CfgTouched || rows[1].cfg.State != store.CfgPresent {
+		t.Fatalf("want zqxed touched then zqxplain present, got %+v (err %q)", rows, m.errs[tabConfigs])
+	}
+	if md := m.detailMD(m.selected()); !strings.Contains(md, "editor backup main.conf~") {
+		t.Errorf("details miss the evidence: %s", md)
+	}
+	press(m, "d")
+	if m.modal != nil || !m.statusErr {
+		t.Error("d must not offer to delete configs")
+	}
+	for _, w := range []int{60, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		v := m.View()
+		checkWidth(t, v, w, "configs")
+		if !strings.Contains(strings.SplitN(v, "\n", 2)[0], "Configs") {
+			t.Errorf("width %d: the active tab is not visible in the tab bar", w)
+		}
+	}
+}

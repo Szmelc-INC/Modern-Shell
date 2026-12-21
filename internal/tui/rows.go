@@ -21,10 +21,11 @@ const (
 	tabSnapshots
 	tabCompletions
 	tabSzmelc
+	tabConfigs
 	tabCount
 )
 
-var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions", "Szmelc"}
+var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions", "Szmelc", "Configs"}
 
 // TabNames lists tab ids for --tab and completion.
 func TabNames() []string {
@@ -63,6 +64,7 @@ type row struct {
 	snap   *store.Snapshot
 	comp   *compRow
 	szmelc *store.SzmelcItem
+	cfg    *store.ProgramConfig
 }
 
 // compRow is one command from the completion scan, with its import record if msh imported it.
@@ -162,6 +164,12 @@ func (m *model) loadTab(t int) error {
 			s := &snaps[i]
 			rows = append(rows, row{key: "snap:" + s.ID, name: s.ID, value: s.Size, desc: s.Reason, user: true, snap: s})
 		}
+	case tabConfigs:
+		var err error
+		if rows, err = configRows(m.p, m.showAllCfg); err != nil {
+			m.rows[t] = nil
+			return err
+		}
 	case tabSzmelc:
 		var err error
 		if rows, err = szmelcRows(m.p, m.szmelcMaybe, false); err != nil {
@@ -257,6 +265,49 @@ func szmelcRows(p store.Paths, maybe, refresh bool) ([]row, error) {
 			source: it.Kind, szmelc: it})
 	}
 	return rows, nil
+}
+
+// configRows lists programs with configs, hand-edited first; all adds packages
+// whose /etc files are all unchanged. It only reads p, so it can run in the background.
+func configRows(p store.Paths, all bool) ([]row, error) {
+	list, err := store.ScanConfigs(p)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]row, 0, len(list))
+	for i := range list {
+		c := &list[i]
+		if c.State == store.CfgConfigurable && !all {
+			continue
+		}
+		desc := c.Desc
+		for _, cp := range c.Paths {
+			if len(cp.Evidence) > 0 {
+				desc = cp.Evidence[0]
+				break
+			}
+		}
+		rows = append(rows, row{key: "cfg:" + c.Program, name: c.Program, value: c.State, desc: desc, source: c.State, cfg: c})
+	}
+	return rows, nil
+}
+
+// mainConfig is the path e opens and enter cds into: the first with evidence, else the first user one.
+func mainConfig(c *store.ProgramConfig) string {
+	for _, cp := range c.Paths {
+		if len(cp.Evidence) > 0 {
+			return cp.Path
+		}
+	}
+	for _, cp := range c.Paths {
+		if cp.Scope == "user" {
+			return cp.Path
+		}
+	}
+	if len(c.Paths) > 0 {
+		return c.Paths[0].Path
+	}
+	return ""
 }
 
 func isDir(p string) bool {
@@ -435,6 +486,50 @@ func (m *model) detailMD(r *row) string {
 			w("*loading contents…*\n")
 		}
 		w("\n`r` restore (full revert) · `d` delete\n")
+	case r.cfg != nil:
+		c := r.cfg
+		w("# %s\n\n", c.Program)
+		if c.Desc != "" {
+			w("%s\n\n", c.Desc)
+		}
+		pkg := "no installed package owns this name"
+		if c.Package != "" {
+			pkg = code(c.Package)
+			if c.Explicit {
+				pkg += " (installed by you)"
+			}
+		}
+		w("- **state** %s\n- **package** %s\n", cfgStateMD(c.State), pkg)
+		var unchanged []string
+		for _, cp := range c.Paths {
+			if cp.Scope == "system" && len(cp.Evidence) == 0 {
+				unchanged = append(unchanged, cp.Path)
+				continue
+			}
+			w("\n## %s %s\n\n", map[string]string{"user": "~", "system": "/etc"}[cp.Scope], code(m.p.Tilde(cp.Path)))
+			for _, e := range cp.Evidence {
+				w("- ✎ %s\n", e)
+			}
+			for _, e := range cp.Weak {
+				w("- · %s\n", e)
+			}
+			if !cp.Changed.IsZero() {
+				w("- changed %s\n", cp.Changed.Local().Format(time.DateTime))
+			}
+		}
+		if len(unchanged) > 0 {
+			w("\n## /etc, unchanged (%d)\n\n%s\n", len(unchanged), code(strings.Join(unchanged, " ")))
+		}
+		main := mainConfig(c)
+		switch {
+		case isDir(main):
+			w("\n`enter` cd into %s · `e` needs a file: cd there and pick one\n", code(m.p.Tilde(main)))
+			if list := dirListing(main, 20); list != "" {
+				w("\n```\n%s\n```\n", list)
+			}
+		case main != "":
+			w("\n`e` open %s · `F5` rescan\n", code(m.p.Tilde(main)))
+		}
 	case r.szmelc != nil:
 		s := r.szmelc
 		w("# %s\n\n", s.Name)
@@ -540,6 +635,8 @@ func (m *model) itemHelp(r *row) string {
 	case r.fn != nil:
 		return fmt.Sprintf("# Function %s\n\n%s\n\nCall it as %s. `e` edits here, `E` opens %s in $EDITOR.\n\n---\n\n",
 			r.name, orNone(r.fn.Desc), code(r.name+" [args]"), code(m.p.Tilde(r.fn.File)))
+	case r.cfg != nil:
+		return fmt.Sprintf("# Configs of %s\n\nState **%s**: %s\n\n---\n\n", r.name, r.cfg.State, cfgStateHelp(r.cfg.State))
 	case r.szmelc != nil:
 		return fmt.Sprintf("# %s (%s)\n\n%s\n\nFound by the Szmelc atlas because: %s.\n\n---\n\n", r.name, r.szmelc.Kind,
 			orNone(r.szmelc.What), orNone(r.szmelc.Why))
@@ -578,4 +675,24 @@ func compKeysMD(c *compRow) string {
 		return "`space` disables it (masked after compinit; the file stays where it is)."
 	}
 	return "Nothing known for this command."
+}
+
+func cfgStateMD(s string) string {
+	switch s {
+	case store.CfgTouched:
+		return "✎ **touched** (edited by hand)"
+	case store.CfgPresent:
+		return "· **present**"
+	}
+	return "  **configurable**"
+}
+
+func cfgStateHelp(s string) string {
+	switch s {
+	case store.CfgTouched:
+		return "there is evidence of a hand edit (listed with ✎ per path)."
+	case store.CfgPresent:
+		return "a user config exists, nothing says it was edited by hand."
+	}
+	return "the package ships /etc config files, all unchanged."
 }
