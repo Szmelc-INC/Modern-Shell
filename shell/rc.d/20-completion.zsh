@@ -23,10 +23,16 @@ if [[ -s "$MSH_DATA/completions.mask" ]]; then
   unset _msh_c
 fi
 
-# Colors for completion lists (same palette as ls/eza).
-if [[ -z $LS_COLORS ]] && (( $+commands[dircolors] )); then
-  if [[ -r $HOME/.dircolors ]]; then eval "$(dircolors -b "$HOME/.dircolors")"
-  else eval "$(dircolors -b)"; fi
+# Colors for ls, eza and completion lists. The hyperspace theme's database
+# wins (also over an inherited LS_COLORS, so exec zsh picks up a new theme);
+# otherwise ~/.dircolors, then the dircolors defaults.
+if (( $+commands[dircolors] )); then
+  if [[ -r ${XDG_CONFIG_HOME:-$HOME/.config}/dircolors/hyperspace ]]; then
+    eval "$(dircolors -b "${XDG_CONFIG_HOME:-$HOME/.config}/dircolors/hyperspace")"
+  elif [[ -z $LS_COLORS ]]; then
+    if [[ -r $HOME/.dircolors ]]; then eval "$(dircolors -b "$HOME/.dircolors")"
+    else eval "$(dircolors -b)"; fi
+  fi
 fi
 
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}' 'r:|[._-]=* r:|=*'  # case-insensitive + partial

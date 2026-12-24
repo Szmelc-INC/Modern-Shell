@@ -137,6 +137,8 @@ msh -t configs                     # the same in the TUI: e opens the file · en
 The **Themes** tab (`-`, `msh -t themes`) manages the hyperspace
 color themes that paint the whole desktop: `enter`/`space` switches theme everywhere,
 `a` copies one into a theme of yours, `e` edits it, `d` deletes it. It needs `hyperspace` on PATH.
+The theme also colors `ls`, eza and completion lists: when hyperspace renders
+`~/.config/dircolors/hyperspace`, new shells load it into `LS_COLORS` (over `~/.dircolors`).
 
 `scan` reads file names and times only, never contents. A program is *touched* when
 there is evidence of a hand edit: an editor backup (`file~`), a hand-made copy
