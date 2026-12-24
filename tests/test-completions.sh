@@ -82,4 +82,13 @@ expect '|_mshtb|_k3d|_ls' "remove + swap"
 "$msh" completions remove mshtn 2>/dev/null && nok "foreign file removed"
 [[ -s $data/completions/_mshtn ]] && ok "foreign file left alone"
 rc=0; "$msh" completions import 2>/dev/null || rc=$?; [[ $rc == 2 ]] && ok "usage error exits 2"
+
+# LS_COLORS: the hyperspace theme database wins, even over an inherited value.
+mkdir -p "$HOME/.config/dircolors"
+printf 'TERM *\nDIR 1;38;2;1;2;3\n' > "$HOME/.config/dircolors/hyperspace"
+got=$(LS_COLORS='di=01;34' zsh -i -c 'print -r -- "$LS_COLORS"' 2>/dev/null)
+[[ $got == *"di=1;38;2;1;2;3"* ]] && ok "LS_COLORS from the hyperspace theme" || nok "LS_COLORS from the hyperspace theme: $got"
+rm "$HOME/.config/dircolors/hyperspace"
+got=$(LS_COLORS='di=01;34' zsh -i -c 'print -r -- "$LS_COLORS"' 2>/dev/null)
+[[ $got == 'di=01;34' ]] && ok "inherited LS_COLORS kept without a theme" || nok "inherited LS_COLORS kept without a theme: $got"
 echo "ALL PASSED"
