@@ -314,7 +314,7 @@ type paletteCmd struct{ name, desc string }
 var paletteCmds = []paletteCmd{
 	{"addons", "go to the Addons tab"}, {"aliases", "go to the Aliases tab"}, {"functions", "go to the Functions tab"},
 	{"env", "go to the Env tab"}, {"secrets", "go to the Secrets tab"}, {"dirs", "go to the Directories tab"},
-	{"snapshots", "go to the Snapshots tab"}, {"completions", "go to the Completions tab"}, {"szmelc", "go to the Szmelc tab"}, {"configs", "go to the Configs tab"},
+	{"snapshots", "go to the Snapshots tab"}, {"completions", "go to the Completions tab"}, {"szmelc", "go to the Szmelc tab"}, {"configs", "go to the Configs tab"}, {"themes", "go to the Themes tab"},
 	{"add", "add a new item here"}, {"edit", "edit the selection"}, {"delete", "delete the selection"},
 	{"toggle", "switch the selection on/off"}, {"filter", "filter <text>"}, {"clear", "clear the filter"},
 	{"all", "show/hide addon definitions (Completions: every command, Szmelc: unsure, Configs: /etc-only)"}, {"reveal", "reveal/hide all secrets"},

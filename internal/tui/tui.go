@@ -1,9 +1,10 @@
 // Package tui is the interactive `msh` interface: tabs for addons, aliases,
-// functions, env, secrets, zoxide dirs, snapshots, zsh completions, the Szmelc atlas and program configs, with context help (F1),
+// functions, env, secrets, zoxide dirs, snapshots, zsh completions, the Szmelc atlas, program configs and hyperspace themes, with context help (F1),
 // a command palette (:) and add/edit/toggle/delete for every item type.
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -382,6 +383,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.switchTab(int(s[0] - '1'))
 	case "0":
 		return m.switchTab(tabConfigs)
+	case "-":
+		return m.switchTab(tabThemes)
 	case "j", "down":
 		m.cursor[m.tab]++
 		return m.selectionChanged()
@@ -413,6 +416,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		if r := m.selected(); r != nil && r.cfg != nil && isDir(mainConfig(r.cfg)) {
 			return m.jumpTo(mainConfig(r.cfg))
+		}
+		if r := m.selected(); r != nil && r.theme != nil {
+			return m.useTheme(r)
 		}
 		m.focusDetail = true
 	case "/":
@@ -581,6 +587,8 @@ func (m *model) toggle() tea.Cmd {
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 	case r.cfg != nil:
 		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
+	case r.theme != nil:
+		return m.useTheme(r)
 	case r.comp != nil:
 		switch r.comp.State {
 		case store.CompActive, store.CompDisabled:
@@ -624,6 +632,19 @@ func (m *model) importComp(r *row) tea.Cmd {
 	}
 }
 
+// useTheme switches hyperspace to the selected theme in the background: it re-renders and reloads every component.
+func (m *model) useTheme(r *row) tea.Cmd {
+	if r == nil || r.theme == nil {
+		return nil
+	}
+	name := r.name
+	m.setStatus("applying theme "+name+"…", false)
+	return func() tea.Msg {
+		err := store.UseTheme(name)
+		return actionMsg{status: "theme " + name + " is active everywhere", err: err, reload: []int{tabThemes}, tab: -1, selKey: "theme:" + name}
+	}
+}
+
 func (m *model) toggleAllCfg() tea.Cmd {
 	m.showAllCfg, m.loaded[tabConfigs] = !m.showAllCfg, false
 	if m.showAllCfg {
@@ -654,6 +675,8 @@ func (m *model) slowLoader(t int) func() ([]row, error) {
 	case tabConfigs:
 		all := m.showAllCfg
 		return func() ([]row, error) { return configRows(p, all) }
+	case tabThemes:
+		return themeRows
 	case tabSzmelc:
 		maybe, fresh := m.szmelcMaybe, m.szmelcFresh
 		m.szmelcFresh = false
@@ -689,6 +712,25 @@ func (m *model) add() tea.Cmd {
 		return nil
 	case tabConfigs:
 		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
+		return nil
+	case tabThemes:
+		base := ""
+		if r := m.selected(); r != nil {
+			base = r.name
+		}
+		m.modal = newForm("New theme", "theme", []*field{
+			newField("Name", "", "lowercase-with-dashes"),
+			newField("Based on", base, "theme to copy (empty: the active one)"),
+		}, func(v []string) (tea.Cmd, error) {
+			name, from := strings.TrimSpace(v[0]), strings.TrimSpace(v[1])
+			if name == "" {
+				return nil, errors.New("a theme needs a name")
+			}
+			if err := store.NewTheme(name, from); err != nil {
+				return nil, err
+			}
+			return act("theme "+name+" created — e edits it, space applies it", nil, tabThemes), nil
+		})
 		return nil
 	case tabAddons:
 		m.modal = newForm("New addon", "addon", []*field{
@@ -831,6 +873,11 @@ func (m *model) edit(external bool) tea.Cmd {
 		return nil
 	}
 	switch {
+	case r.theme != nil && r.theme.Origin != "user":
+		m.setStatus(r.name+" is built in — a copies it into a theme of yours, then e edits that", true)
+	case r.theme != nil:
+		name := r.name
+		return m.editor(r.theme.Path, "saved "+name+" — space applies it", tabThemes)
 	case r.cfg != nil || r.szmelc != nil:
 		where := mainConfigOrWhere(r)
 		switch {
@@ -932,6 +979,15 @@ func (m *model) remove() tea.Cmd {
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 	case r.cfg != nil:
 		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
+	case r.theme != nil && r.theme.Origin != "user":
+		m.setStatus(r.name+" is built into hyperspace and cannot be deleted", true)
+	case r.theme != nil && r.theme.Active:
+		m.setStatus(r.name+" is in use — switch to another theme first", true)
+	case r.theme != nil:
+		name := r.name
+		m.confirm("Delete theme "+name+"?", "Removes "+m.p.Tilde(r.theme.Path)+".", true, func() tea.Cmd {
+			return act("deleted theme "+name, store.RemoveTheme(name), tabThemes)
+		})
 	case r.comp != nil && !r.comp.Owned:
 		m.setStatus(r.name+"'s completion was not imported by msh — space disables it instead", true)
 	case r.comp != nil:
@@ -1116,13 +1172,14 @@ func (m *model) compactTabs() bool {
 }
 
 func (m *model) tabLabelAs(t int, compact bool) string {
-	label := fmt.Sprintf("%d %s", (t+1)%10, tabTitles[t])
+	key := tabKey(t)
+	label := key + " " + tabTitles[t]
 	count := ""
 	if m.loaded[t] {
 		count = " " + strconv.Itoa(len(m.rows[t]))
 	}
 	if compact && t != m.tab {
-		return sTab.Render(strconv.Itoa((t + 1) % 10))
+		return sTab.Render(key)
 	}
 	if t == m.tab {
 		// No nested styles here: underline is applied per rune and would split escapes.
@@ -1226,6 +1283,8 @@ func emptyHint(t int, filtered bool) string {
 		return "the atlas found nothing — A adds unsure matches"
 	case tabConfigs:
 		return "no user configs found — A adds packages with only /etc files"
+	case tabThemes:
+		return "hyperspace has no themes"
 	}
 	return "nothing here"
 }
@@ -1247,6 +1306,8 @@ func (m *model) rowLine(r *row, sel bool, w int) string {
 		mark = sOn.Render("✎ ")
 	case r.cfg != nil && r.cfg.State == store.CfgPresent:
 		mark = sRowDesc.Render("· ")
+	case r.theme != nil && r.theme.Active:
+		mark = sOn.Render("● ")
 	case r.szmelc != nil && !r.szmelc.Sure:
 		mark = sRowDesc.Render("? ")
 	case r.szmelc != nil:
@@ -1259,6 +1320,8 @@ func (m *model) rowLine(r *row, sel bool, w int) string {
 	src := ""
 	if r.def != nil {
 		src = sRO.Render(" ⌁" + strings.TrimPrefix(r.source, "addon:"))
+	} else if r.theme != nil {
+		src = " " + themeSwatch(r.theme, "bg", "fg", "accent", "highlight")
 	} else if r.addon != nil && r.source != "shipped" {
 		src = sRO.Render(" " + r.source)
 	}
@@ -1297,7 +1360,11 @@ func (m *model) detailView(w, h int) string {
 		if r != nil {
 			md = m.detailMD(r)
 		}
-		m.detail.SetContent(renderMarkdown(md, inner-4))
+		content := renderMarkdown(md, inner-4)
+		if r != nil && r.theme != nil {
+			content += "\n" + themePalette(r.theme) + "\n"
+		}
+		m.detail.SetContent(content)
 		m.detail.GotoTop()
 		m.detailKey = key
 	}
@@ -1463,4 +1530,12 @@ func mainConfigOrWhere(r *row) string {
 		return mainConfig(r.cfg)
 	}
 	return r.szmelc.Where
+}
+
+// tabKey is the key that jumps to tab t: 1…9, 0, then -.
+func tabKey(t int) string {
+	if t == tabThemes {
+		return "-"
+	}
+	return strconv.Itoa((t + 1) % 10)
 }

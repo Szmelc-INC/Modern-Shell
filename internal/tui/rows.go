@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Szmelc-INC/Modern-Shell/internal/store"
+	"github.com/charmbracelet/lipgloss"
 )
 
 const (
@@ -22,10 +23,11 @@ const (
 	tabCompletions
 	tabSzmelc
 	tabConfigs
+	tabThemes
 	tabCount
 )
 
-var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions", "Szmelc", "Configs"}
+var tabTitles = [tabCount]string{"Addons", "Aliases", "Functions", "Env", "Secrets", "Dirs", "Snapshots", "Completions", "Szmelc", "Configs", "Themes"}
 
 // TabNames lists tab ids for --tab and completion.
 func TabNames() []string {
@@ -65,6 +67,7 @@ type row struct {
 	comp   *compRow
 	szmelc *store.SzmelcItem
 	cfg    *store.ProgramConfig
+	theme  *store.Theme
 }
 
 // compRow is one command from the completion scan, with its import record if msh imported it.
@@ -163,6 +166,12 @@ func (m *model) loadTab(t int) error {
 		for i := range snaps {
 			s := &snaps[i]
 			rows = append(rows, row{key: "snap:" + s.ID, name: s.ID, value: s.Size, desc: s.Reason, user: true, snap: s})
+		}
+	case tabThemes:
+		var err error
+		if rows, err = themeRows(); err != nil {
+			m.rows[t] = nil
+			return err
 		}
 	case tabConfigs:
 		var err error
@@ -288,6 +297,22 @@ func configRows(p store.Paths, all bool) ([]row, error) {
 			}
 		}
 		rows = append(rows, row{key: "cfg:" + c.Program, name: c.Program, value: c.State, desc: desc, source: c.State, cfg: c})
+	}
+	return rows, nil
+}
+
+// themeRows lists the hyperspace themes, the active one first.
+func themeRows() ([]row, error) {
+	list, err := store.ListThemes()
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Active && !list[j].Active })
+	rows := make([]row, 0, len(list))
+	for i := range list {
+		t := &list[i]
+		rows = append(rows, row{key: "theme:" + t.Name, name: t.Name, value: t.Origin, desc: t.Desc, source: t.Origin,
+			user: t.Origin == "user", theme: t})
 	}
 	return rows, nil
 }
@@ -486,6 +511,28 @@ func (m *model) detailMD(r *row) string {
 			w("*loading contents…*\n")
 		}
 		w("\n`r` restore (full revert) · `d` delete\n")
+	case r.theme != nil:
+		t := r.theme
+		w("# %s\n\n", t.Name)
+		if t.Desc != "" {
+			w("%s\n\n", t.Desc)
+		}
+		state := "not in use"
+		if t.Active {
+			state = "● **active** — the whole desktop uses it"
+		}
+		w("- **state** %s\n- **origin** %s\n- **file** %s\n\n", state, t.Origin, code(m.p.Tilde(t.Path)))
+		switch {
+		case !t.Active:
+			w("`enter`/`space` use it everywhere (waybar, rofi, dunst, hyprlock, terminals, borders)")
+		default:
+			w("`enter`/`space` re-apply it")
+		}
+		if t.Origin == "user" {
+			w(" · `e` edit · `d` delete\n")
+		} else {
+			w(" · built-in: `a` copies it into a theme of yours to edit\n")
+		}
 	case r.cfg != nil:
 		c := r.cfg
 		w("# %s\n\n", c.Program)
@@ -635,6 +682,8 @@ func (m *model) itemHelp(r *row) string {
 	case r.fn != nil:
 		return fmt.Sprintf("# Function %s\n\n%s\n\nCall it as %s. `e` edits here, `E` opens %s in $EDITOR.\n\n---\n\n",
 			r.name, orNone(r.fn.Desc), code(r.name+" [args]"), code(m.p.Tilde(r.fn.File)))
+	case r.theme != nil:
+		return fmt.Sprintf("# Theme %s\n\nA hyperspace color theme (%s): one palette of roles rendered into every component.\n\n---\n\n", r.name, r.theme.Origin)
 	case r.cfg != nil:
 		return fmt.Sprintf("# Configs of %s\n\nState **%s**: %s\n\n---\n\n", r.name, r.cfg.State, cfgStateHelp(r.cfg.State))
 	case r.szmelc != nil:
@@ -695,4 +744,37 @@ func cfgStateHelp(s string) string {
 		return "a user config exists, nothing says it was edited by hand."
 	}
 	return "the package ships /etc config files, all unchanged."
+}
+
+// themeSwatch draws colors of a theme as blocks; roles without a color are skipped.
+func themeSwatch(t *store.Theme, roles ...string) string {
+	var b strings.Builder
+	for _, role := range roles {
+		if c := themeColor(t, role); c != "" {
+			b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(c)).Render("█"))
+		}
+	}
+	return b.String()
+}
+
+// themePalette is the swatch table shown above a theme's details.
+func themePalette(t *store.Theme) string {
+	var lines []string
+	for _, role := range store.ThemeRoles {
+		c := themeColor(t, role)
+		if c == "" {
+			continue
+		}
+		lines = append(lines, "  "+lipgloss.NewStyle().Background(lipgloss.Color(c)).Render("      ")+" "+sRowDesc.Render(fmt.Sprintf("%-10s %s", role, t.Colors[role])))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// themeColor is a role's color as #rrggbb (alpha dropped), or "" when the role is not a color.
+func themeColor(t *store.Theme, role string) string {
+	c := t.Colors[role]
+	if len(c) < 7 || c[0] != '#' {
+		return ""
+	}
+	return c[:7]
 }

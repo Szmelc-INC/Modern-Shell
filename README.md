@@ -79,7 +79,7 @@ are sourced last via `MSH_EXTERNAL_SECRETS` and **never read, copied or modified
 
 ## Using `msh`
 
-`msh` with no arguments opens the TUI. Keys: `tab`/`1-9`, `0` tabs · `↑↓` move ·
+`msh` with no arguments opens the TUI. Keys: `tab`/`1-9`, `0`, `-` tabs · `↑↓` move ·
 `space` on/off · `a` add · `e` edit · `d` delete · `/` filter · `:` command palette ·
 **`F1` help for whatever is selected or open** · `?` all keys · `q` quit.
 Enter on a directory in the *Dirs* tab, or on a project in the *Szmelc* tab, `cd`s your shell there.
@@ -133,6 +133,10 @@ msh configs scan --state touched   # only those with evidence of a hand edit
 msh configs scan --all --json      # also packages whose /etc files are all unchanged
 msh -t configs                     # the same in the TUI: e opens the file · enter cds · A all
 ```
+
+The **Themes** tab (`-`, `msh -t themes`) manages the hyperspace
+color themes that paint the whole desktop: `enter`/`space` switches theme everywhere,
+`a` copies one into a theme of yours, `e` edits it, `d` deletes it. It needs `hyperspace` on PATH.
 
 `scan` reads file names and times only, never contents. A program is *touched* when
 there is evidence of a hand edit: an editor backup (`file~`), a hand-made copy

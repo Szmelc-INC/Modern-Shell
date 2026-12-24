@@ -179,6 +179,24 @@ default. **present** (·) means a user config exists without such evidence.
 | ` + "`F5`" + ` | rescan |
 
 Only names and file times are read, never contents.`,
+
+	tabThemes: `# Themes
+
+The color themes of hyperspace: one palette of roles (bg, fg, accent, danger …)
+rendered into waybar, rofi, dunst, wlogout, fuzzel, hyprlock, terminals, Qt, btop and
+the Hyprland borders at once. ● marks the active theme; the strip next to a name
+shows its bg, fg, accent and highlight.
+
+| Key | Action |
+|---|---|
+| ` + "`enter`/`space`" + ` | use the theme everywhere (re-renders and reloads) |
+| ` + "`a`" + ` | new theme of yours, copied from the selected one |
+| ` + "`e`" + ` | edit one of your themes in $EDITOR (space applies it) |
+| ` + "`d`" + ` | delete one of your themes |
+| ` + "`F5`" + ` | reload the list |
+
+Built-in themes are read-only. Same as ` + "`hyperspace theme …`" + `; images → themes:
+` + "`hyperspace theme from-image`" + `.`,
 }
 
 const keysHelp = `# Keys
@@ -186,7 +204,7 @@ const keysHelp = `# Keys
 | Key | Action |
 |---|---|
 | ` + "`tab` `shift+tab` `←` `→`" + ` | next / previous tab |
-| ` + "`1`…`9` `0`" + ` | jump to a tab |
+| ` + "`1`…`9` `0` `-`" + ` | jump to a tab |
 | ` + "`↑` `↓` `k` `j`" + ` | move |
 | ` + "`pgup` `pgdn` `home` `end`" + ` | page / first / last |
 | ` + "`enter`" + ` | focus the details pane (` + "`esc`" + ` back) |
@@ -210,7 +228,7 @@ Type a command and press ` + "`enter`" + `. ` + "`tab`" + ` completes, ` + "`↑
 
 | Command | Does |
 |---|---|
-| ` + "`addons` `aliases` `functions` `env` `secrets` `dirs` `snapshots` `completions` `szmelc` `configs`" + ` | switch tab |
+| ` + "`addons` `aliases` `functions` `env` `secrets` `dirs` `snapshots` `completions` `szmelc` `configs` `themes`" + ` | switch tab |
 | ` + "`add` `edit` `delete` `toggle`" + ` | act on the selection |
 | ` + "`filter <text>`" + ` / ` + "`clear`" + ` | filter the list |
 | ` + "`all`" + ` | show/hide addon-defined aliases and functions |

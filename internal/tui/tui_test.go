@@ -384,3 +384,49 @@ func TestConfigsTab(t *testing.T) {
 		}
 	}
 }
+
+func TestThemesTab(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	log := filepath.Join(bin, "calls")
+	writeFile(t, filepath.Join(bin, "hyperspace"), `#!/bin/sh
+echo "$@" >> `+log+`
+case "$*" in
+*"theme list --json"*) echo '[{"name":"alpha","desc":"first","origin":"builtin","path":"/a.conf","colors":{"bg":"#101010","fg":"#eeeeee","accent":"#89b4faee","opacity":"0.9"}},{"name":"mine","desc":"my own","origin":"user","path":"/m.conf","colors":{"bg":"#000000"}}]' ;;
+*"theme show --json"*) echo '{"name":"mine","active":true}' ;;
+esac
+`, 0o755)
+	m := testModel(t)
+	press(m, "-")
+	if m.tab != tabThemes {
+		t.Fatalf("key - went to tab %d", m.tab)
+	}
+	rows := m.rows[tabThemes]
+	if len(rows) != 2 || rows[0].name != "mine" || !rows[0].theme.Active || rows[1].theme.Active {
+		t.Fatalf("want the active theme mine first, got %+v (err %q)", rows, m.errs[tabThemes])
+	}
+	if c := themeColor(rows[1].theme, "accent"); c != "#89b4fa" {
+		t.Errorf("accent with alpha: got %q", c)
+	}
+	if c := themeColor(rows[1].theme, "opacity"); c != "" {
+		t.Errorf("opacity is not a color, got %q", c)
+	}
+	press(m, "j")
+	press(m, "d")
+	if m.modal != nil || !m.statusErr {
+		t.Error("d must not offer to delete a built-in theme")
+	}
+	press(m, " ")
+	calls, _ := os.ReadFile(log)
+	if !strings.Contains(string(calls), "theme use alpha") {
+		t.Errorf("space did not switch the theme, calls:\n%s", calls)
+	}
+	for _, w := range []int{60, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		v := m.View()
+		checkWidth(t, v, w, "themes")
+		if !strings.Contains(strings.SplitN(v, "\n", 2)[0], "Themes") {
+			t.Errorf("width %d: the active tab is not visible in the tab bar", w)
+		}
+	}
+}
