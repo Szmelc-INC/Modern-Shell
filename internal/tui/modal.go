@@ -318,6 +318,7 @@ var paletteCmds = []paletteCmd{
 	{"add", "add a new item here"}, {"edit", "edit the selection"}, {"delete", "delete the selection"},
 	{"toggle", "switch the selection on/off"}, {"filter", "filter <text>"}, {"clear", "clear the filter"},
 	{"all", "show/hide addon definitions (Completions: every command, Szmelc: unsure, Configs: /etc-only)"}, {"reveal", "reveal/hide all secrets"},
+	{"history", "edit history of the selected config (Configs tab)"},
 	{"snapshot", "create a snapshot: snapshot [label]"}, {"edit-config", "open user/msh.conf in $EDITOR"},
 	{"edit-local", "open user/local.zsh in $EDITOR"}, {"reload", "re-read everything from disk"},
 	{"help", "help for the current tab"}, {"keys", "key bindings"}, {"quit", "leave msh"},
@@ -374,7 +375,9 @@ func (p *paletteModal) update(m *model, msg tea.Msg) (modal, tea.Cmd) {
 			if len(ms) > 0 && !isPaletteCmd(word) {
 				word = ms[min(p.sel, len(ms)-1)].name
 			}
-			return nil, m.runPalette(word, strings.TrimSpace(arg))
+			m.modal = nil // a command may open another modal (help, history)
+			cmd := m.runPalette(word, strings.TrimSpace(arg))
+			return m.modal, cmd
 		}
 	}
 	var cmd tea.Cmd

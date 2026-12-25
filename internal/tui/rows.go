@@ -67,6 +67,7 @@ type row struct {
 	comp   *compRow
 	szmelc *store.SzmelcItem
 	cfg    *store.ProgramConfig
+	hist   *cfgHist // nil: no edit history available
 	theme  *store.Theme
 }
 
@@ -175,7 +176,7 @@ func (m *model) loadTab(t int) error {
 		}
 	case tabConfigs:
 		var err error
-		if rows, err = configRows(m.p, m.showAllCfg); err != nil {
+		if rows, m.histHint, err = configRows(m.p, m.showAllCfg); err != nil {
 			m.rows[t] = nil
 			return err
 		}
@@ -278,11 +279,13 @@ func szmelcRows(p store.Paths, maybe, refresh bool) ([]row, error) {
 
 // configRows lists programs with configs, hand-edited first; all adds packages
 // whose /etc files are all unchanged. It only reads p, so it can run in the background.
-func configRows(p store.Paths, all bool) ([]row, error) {
+// configRows lists the programs with configs and their edit history; hint says what limits the history.
+func configRows(p store.Paths, all bool) ([]row, string, error) {
 	list, err := store.ScanConfigs(p)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	hist := store.LoadHistory()
 	rows := make([]row, 0, len(list))
 	for i := range list {
 		c := &list[i]
@@ -296,9 +299,10 @@ func configRows(p store.Paths, all bool) ([]row, error) {
 				break
 			}
 		}
-		rows = append(rows, row{key: "cfg:" + c.Program, name: c.Program, value: c.State, desc: desc, source: c.State, cfg: c})
+		h := cfgHistOf(c, hist)
+		rows = append(rows, row{key: "cfg:" + c.Program, name: c.Program, value: cfgValue(c, h), desc: desc, source: c.State, cfg: c, hist: h})
 	}
-	return rows, nil
+	return rows, hist.Hint, nil
 }
 
 // themeRows lists the hyperspace themes, the active one first.
@@ -567,6 +571,7 @@ func (m *model) detailMD(r *row) string {
 		if len(unchanged) > 0 {
 			w("\n## /etc, unchanged (%d)\n\n%s\n", len(unchanged), code(strings.Join(unchanged, " ")))
 		}
+		w("%s", m.historyMD(r))
 		main := mainConfig(c)
 		switch {
 		case isDir(main):

@@ -54,6 +54,7 @@ type model struct {
 	showAllComps  bool
 	szmelcMaybe   bool
 	showAllCfg    bool
+	histHint      string         // why the config edit history is missing or limited
 	szmelcFresh   bool           // next Szmelc load rebuilds the atlas cache
 	scanning      [tabCount]bool // a slow tab is loading in the background
 	reveal        map[string]bool
@@ -75,6 +76,7 @@ type snapInfoMsg struct{ id, md string }
 type tabRowsMsg struct {
 	tab  int
 	rows []row
+	hint string
 	err  error
 }
 type editorDoneMsg struct {
@@ -149,7 +151,7 @@ func (m *model) clamp() {
 	if *c < 0 {
 		*c = 0
 	}
-	h := m.listHeight() - 2
+	h := m.listHeight() - 2 - m.hintLines()
 	o := &m.offset[m.tab]
 	if *c < *o {
 		*o = *c
@@ -200,8 +202,8 @@ func (m *model) switchTab(t int) tea.Cmd {
 		t := m.tab
 		m.scanning[t], m.errs[t] = true, ""
 		return tea.Batch(m.selectionChanged(), func() tea.Msg {
-			rows, err := load()
-			return tabRowsMsg{tab: t, rows: rows, err: err}
+			rows, hint, err := load()
+			return tabRowsMsg{tab: t, rows: rows, hint: hint, err: err}
 		})
 	}
 	if !m.loaded[m.tab] {
@@ -282,6 +284,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.reload(msg.reload...)
 		return m, m.selectionChanged()
+	case histRefreshMsg:
+		if _, open := m.modal.(*histModal); !open {
+			m.applyHistRefresh(msg)
+			return m, nil
+		}
 	case snapInfoMsg:
 		m.snapInfo[msg.id] = msg.md
 		m.detailKey = ""
@@ -296,6 +303,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.rows[msg.tab], m.loaded[msg.tab], m.errs[msg.tab] = msg.rows, true, ""
+		if msg.tab == tabConfigs {
+			m.histHint = msg.hint
+		}
 		m.clamp()
 		return m, m.selectionChanged()
 	}
@@ -491,6 +501,10 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		if m.tab == tabSnapshots {
 			return m.restore()
 		}
+	case "H":
+		if m.tab == tabConfigs {
+			return m.openHistory()
+		}
 	case "x":
 		if m.tab == tabDirs {
 			return m.exclude()
@@ -586,7 +600,7 @@ func (m *model) toggle() tea.Cmd {
 	case r.szmelc != nil:
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 	case r.cfg != nil:
-		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
+		m.setStatus("configs have no on/off or delete: H shows the edit history (restore), e opens the file, enter cds into a config folder", true)
 	case r.theme != nil:
 		return m.useTheme(r)
 	case r.comp != nil:
@@ -666,21 +680,25 @@ func (m *model) toggleSzmelcMaybe() tea.Cmd {
 }
 
 // slowLoader returns the background loader of a tab that is too slow to read in the UI loop.
-func (m *model) slowLoader(t int) func() ([]row, error) {
+// The loader returns the rows and a hint line shown above them ("" for none).
+func (m *model) slowLoader(t int) func() ([]row, string, error) {
 	p := m.p
+	plain := func(f func() ([]row, error)) func() ([]row, string, error) {
+		return func() ([]row, string, error) { rows, err := f(); return rows, "", err }
+	}
 	switch t {
 	case tabCompletions:
 		all := m.showAllComps
-		return func() ([]row, error) { return completionRows(p, all) }
+		return plain(func() ([]row, error) { return completionRows(p, all) })
 	case tabConfigs:
 		all := m.showAllCfg
-		return func() ([]row, error) { return configRows(p, all) }
+		return func() ([]row, string, error) { return configRows(p, all) }
 	case tabThemes:
-		return themeRows
+		return plain(themeRows)
 	case tabSzmelc:
 		maybe, fresh := m.szmelcMaybe, m.szmelcFresh
 		m.szmelcFresh = false
-		return func() ([]row, error) { return szmelcRows(p, maybe, fresh) }
+		return plain(func() ([]row, error) { return szmelcRows(p, maybe, fresh) })
 	}
 	return nil
 }
@@ -711,7 +729,7 @@ func (m *model) add() tea.Cmd {
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 		return nil
 	case tabConfigs:
-		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
+		m.setStatus("configs have no on/off or delete: H shows the edit history (restore), e opens the file, enter cds into a config folder", true)
 		return nil
 	case tabThemes:
 		base := ""
@@ -978,7 +996,7 @@ func (m *model) remove() tea.Cmd {
 	case r.szmelc != nil:
 		m.setStatus("the Szmelc tab is read-only: it lists what exists (e opens the file, enter cds into a project)", true)
 	case r.cfg != nil:
-		m.setStatus("the Configs tab is read-only for now: e opens the file, enter cds into a config folder", true)
+		m.setStatus("configs have no on/off or delete: H shows the edit history (restore), e opens the file, enter cds into a config folder", true)
 	case r.theme != nil && r.theme.Origin != "user":
 		m.setStatus(r.name+" is built into hyperspace and cannot be deleted", true)
 	case r.theme != nil && r.theme.Active:
@@ -1121,6 +1139,12 @@ func (m *model) runPalette(cmd, arg string) tea.Cmd {
 		m.loaded[tabAliases], m.loaded[tabFunctions] = false, false
 		m.loadTab(m.tab)
 		return m.selectionChanged()
+	case "history":
+		if m.tab != tabConfigs {
+			m.setStatus("history: select a config in the Configs tab (0) first", true)
+			return nil
+		}
+		return m.openHistory()
 	case "reveal":
 		m.revealAll = !m.revealAll
 		m.loadTab(tabSecrets)
@@ -1156,6 +1180,14 @@ func (m *model) runPalette(cmd, arg string) tea.Cmd {
 }
 
 // ── view ──────────────────────────────────────────────────────────────────
+
+// hintLines is 1 when the list shows a hint line above the rows (Configs: limited edit history).
+func (m *model) hintLines() int {
+	if m.tab == tabConfigs && m.histHint != "" && m.loaded[tabConfigs] {
+		return 1
+	}
+	return 0
+}
 
 func (m *model) wide() bool            { return m.w >= 100 }
 func (m *model) listWidth() int        { return max(m.w*44/100, 40) }
@@ -1249,7 +1281,10 @@ func (m *model) listView(w, h int) string {
 		}
 		lines = append(lines, "", sHint.Render(hint))
 	}
-	rowsH := h - 3
+	if m.hintLines() > 0 {
+		lines = append(lines, sRO.Render(truncate("◷ "+m.histHint, inner)))
+	}
+	rowsH := h - 3 - m.hintLines()
 	start := m.offset[m.tab]
 	for i := start; i < len(vis) && i < start+rowsH; i++ {
 		lines = append(lines, m.rowLine(&m.rows[m.tab][vis[i]], i == m.cursor[m.tab], inner))
@@ -1392,6 +1427,8 @@ func (m *model) footer() string {
 		parts = []string{k("enter", "jump"), k("a", "add"), k("d", "forget"), k("x", "exclude"), k("p", "prune")}
 	case tabSecrets:
 		parts = []string{k("␣", "on/off"), k("a", "add"), k("e", "edit"), k("v", "reveal"), k("d", "delete")}
+	case tabConfigs:
+		parts = []string{k("H", "history"), k("e", "open"), k("enter", "cd"), k("A", "all"), k("F5", "rescan")}
 	default:
 		parts = []string{k("␣", "on/off"), k("a", "add"), k("e", "edit"), k("d", "delete")}
 		if m.tab == tabAliases || m.tab == tabFunctions {
