@@ -406,7 +406,7 @@ func (h *histModal) view(w, h0 int) string {
 			if i == h.vi {
 				lines = append(lines, sRowSel.Width(cw).Render(truncate("▌"+ln, cw)))
 			} else {
-				lines = append(lines, " "+sRowValue.Render(truncate(ln, cw-1)))
+				lines = append(lines, " "+sRowName.Render(truncate(ln, cw-1)))
 			}
 		}
 		lines = append(lines, "")
@@ -452,9 +452,8 @@ func (h *histModal) footer(cw int) string {
 	switch {
 	case h.confirming && h.version() != nil:
 		v := h.version()
-		q := fmt.Sprintf("Restore version %d (%s) over the live file? The current state is kept as a version. ",
-			h.vi+1, v.Time.Local().Format("2006-01-02 15:04"))
-		return sErr.Render(truncate(q, cw-12)) + sKey.Render("y") + sHint.Render("/") + sKey.Render("n")
+		q := fmt.Sprintf("Restore version %d (%s)? The current state is kept as a version.", h.vi+1, v.Time.Local().Format("01-02 15:04"))
+		return lipgloss.NewStyle().Width(cw).Render(sErr.Render(q) + "  " + sKey.Render("y") + sHint.Render("/") + sKey.Render("n"))
 	case h.busy != "":
 		return sHint.Render(truncate(h.busy, cw))
 	case h.err != "":

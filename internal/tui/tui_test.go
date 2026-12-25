@@ -519,6 +519,14 @@ func TestConfigsHistory(t *testing.T) {
 	if !hm.confirming {
 		t.Fatal("r must ask first")
 	}
+	for _, w := range []int{60, 80} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		v := m.View()
+		checkWidth(t, v, w, "history confirm")
+		if !strings.Contains(stripANSI(v), "kept") {
+			t.Errorf("width %d: the confirmation must say the current state is kept:\n%s", w, v)
+		}
+	}
 	press(m, "n")
 	got, _ := os.ReadFile(calls)
 	if strings.Contains(string(got), "restore") {
