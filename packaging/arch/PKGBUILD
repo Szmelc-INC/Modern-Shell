@@ -1,4 +1,4 @@
-# Maintainer: SilverX (serainox420) <serainox@gmail.com>
+# Maintainer: SilverX (sernik77) <serainox@gmail.com>
 #
 # Builds from the checkout this PKGBUILD lives in (like SAUR's own PKGBUILD), so SAUR
 # and a local `cd packaging/arch && makepkg -si` package exactly the commit at hand.

@@ -222,4 +222,4 @@ alias/function, no side effects on source, `pkexec` never `sudo`), run `make lin
 
 ## License
 
-[MIT](LICENSE) © SilverX (serainox420)
+[MIT](LICENSE) © SilverX (sernik77)
