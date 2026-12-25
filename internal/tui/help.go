@@ -175,10 +175,16 @@ default. **present** (·) means a user config exists without such evidence.
 |---|---|
 | ` + "`e`" + ` | open the main config file in $EDITOR |
 | ` + "`enter`" + ` | on a config folder: cd your shell there |
+| ` + "`H`" + ` | edit history: versions, diff against the live file, restore, snap, track |
 | ` + "`A`" + ` | also show packages whose /etc files are all unchanged |
 | ` + "`F5`" + ` | rescan |
 
-Only names and file times are read, never contents.`,
+The scan reads only names and file times, never contents.
+
+**History** (◷N = N stored versions) comes from hyperspace: its watcher service
+(` + "`hyperspace history service enable`" + `) versions every edit of a tracked file
+(~/.config/msh and ~/.zshrc by default). ` + "`H`" + ` lists the versions and diffs them against
+the live file; restoring keeps the current state as a version, so it can be undone.`,
 
 	tabThemes: `# Themes
 
@@ -233,10 +239,29 @@ Type a command and press ` + "`enter`" + `. ` + "`tab`" + ` completes, ` + "`↑
 | ` + "`filter <text>`" + ` / ` + "`clear`" + ` | filter the list |
 | ` + "`all`" + ` | show/hide addon-defined aliases and functions |
 | ` + "`reveal`" + ` | reveal/hide all secrets |
+| ` + "`history`" + ` | edit history of the selected config |
 | ` + "`snapshot [label]`" + ` | create a snapshot |
 | ` + "`edit-config`" + ` / ` + "`edit-local`" + ` | open ` + "`user/msh.conf`" + ` / ` + "`user/local.zsh`" + ` in ` + "`$EDITOR`" + ` |
 | ` + "`reload`" + ` | re-read everything from disk |
 | ` + "`help` / `keys` / `quit`" + ` | … |`
+
+const historyHelp = `# Config history
+
+The versions hyperspace stored of this program's config files, newest first (1).
+The lower pane diffs the selected version against the live file.
+
+| Key | Action |
+|---|---|
+| ` + "`↑` `↓` `j` `k`" + ` | choose a version |
+| ` + "`[` `]` `tab`" + ` | previous / next file (when the config has several) |
+| ` + "`J` `K` `pgup` `pgdn`" + ` | scroll the diff |
+| ` + "`r`" + ` | restore the version (asks first; the current state is kept as a version) |
+| ` + "`s`" + ` | snap now: store a version of the current state |
+| ` + "`t`" + ` | track the config, when it is not tracked yet |
+| ` + "`esc` `q`" + ` | close |
+
+Restoring does not reload any program: reload it yourself (or ` + "`exec zsh`" + ` for msh).
+CLI: ` + "`msh configs history FILE`" + `, ` + "`hyperspace history diff FILE N`" + `.`
 
 const confirmHelp = `# Confirmation
 

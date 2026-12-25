@@ -65,6 +65,38 @@ ok "wizard runs"
 "$msh" __complete alias list --a | grep -q -- '--all' && ok "completion: flags"
 zsh -n "$HOME/.config/msh/completions/_msh" && ok "zsh completion parses"
 bash -n "$HOME/.local/share/bash-completion/completions/msh" && ok "bash completion parses"
+"$msh" __complete configs h | grep -q '^history' && ok "completion: configs history"
+
+# configs history delegates to hyperspace: a mock on PATH, never the real one.
+hs=$tmp/hsbin; mkdir -p "$hs"
+cat > "$hs/hyperspace" <<MOCK
+#!/bin/sh
+echo "\$*" >> "$tmp/hs.calls"
+case "\$*" in
+*"history log $HOME/.zshrc"*) echo '[{"path":"$HOME/.zshrc","time":"2026-12-25T04:18:55Z","sha":"aaaaaaaaaaaaaaaa","size":382,"mode":420,"source":"watch"},{"path":"$HOME/.zshrc","time":"2026-12-20T10:00:00Z","sha":"bbbbbbbbbbbbbbbb","size":318,"mode":420,"source":"snap","note":"baseline"}]' ;;
+*"history log"*) echo '[]' ;;
+*"history roots"*) echo '["$HOME/.zshrc"]' ;;
+*"history list"*) echo '[{"path":"$HOME/.zshrc","versions":2,"bytes":700,"last":"2026-12-25T04:18:55Z"}]' ;;
+*"history service status"*) echo '{"active":"inactive"}' ;;
+*) echo "unexpected: \$*" >&2; exit 1 ;;
+esac
+MOCK
+chmod +x "$hs/hyperspace"
+out=$(cd "$HOME" && PATH=$hs:$PATH "$msh" configs history .zshrc)
+[[ $out == *"2 versions"* && $out == *baseline* ]] && ok "configs history FILE" || nok "configs history FILE: $out"
+PATH=$hs:$PATH "$msh" configs history ~/.zshrc --json | grep -q '"sha": "bbbbbbbbbbbbbbbb"' && ok "configs history --json" || nok "configs history --json"
+out=$(PATH=$hs:$PATH "$msh" configs history 2>&1)
+[[ $out == *"~/.zshrc"* && $out == *"service enable"* ]] && ok "configs history: tracked files + watcher hint" || nok "configs history list: $out"
+out=$(PATH=$hs:$PATH "$msh" configs history "$HOME/untracked.conf")
+[[ $out == *"not tracked"* ]] && ok "configs history: untracked file hint" || nok "configs history untracked: $out"
+grep -qE 'restore|snap|track ' "$tmp/hs.calls" && nok "configs history must only read"
+printf '#!/bin/sh\necho "hyperspace: unknown command '"'"'history'"'"'" >&2; exit 1\n' > "$hs/hyperspace"
+out=$(PATH=$hs:$PATH "$msh" configs history ~/.zshrc 2>&1) && nok "an old hyperspace must fail"
+[[ $out == *"update hyperspace"* ]] && ok "configs history: old hyperspace explained" || nok "old hyperspace: $out"
+rm "$hs/hyperspace"
+out=$(PATH=$hs:$(printf %s "$PATH" | tr : '\n' | while read -r d; do [ -x "$d/hyperspace" ] || printf '%s:' "$d"; done) "$msh" configs history ~/.zshrc 2>&1) && nok "no hyperspace must fail"
+[[ $out == *"install hyperspace"* ]] && ok "configs history: missing hyperspace explained" || nok "missing hyperspace: $out"
+
 "$msh" nosuchcmd 2>/dev/null && nok "unknown command must fail"
 rc=0; "$msh" alias set 2>/dev/null || rc=$?; [[ $rc == 2 ]] && ok "usage errors exit 2"
 echo "ALL PASSED"

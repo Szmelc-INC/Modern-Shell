@@ -132,7 +132,17 @@ msh configs scan                   # programs with configs, hand-edited ones fir
 msh configs scan --state touched   # only those with evidence of a hand edit
 msh configs scan --all --json      # also packages whose /etc files are all unchanged
 msh -t configs                     # the same in the TUI: e opens the file · enter cds · A all
+msh configs history ~/.zshrc       # versions of a config file kept by hyperspace (--json)
+msh configs history                # every file with versions
 ```
+
+**Edit history.** With [hyperspace](https://github.com/Szmelc-INC/Hyperspace) installed, its
+watcher (`hyperspace history service enable`) versions every edit of a tracked file
+(~/.config/msh and ~/.zshrc by default). The Configs tab shows `◷N` (N versions, last change)
+per program; `H` opens the history: versions, a diff against the live file, `r` restore (asks
+first, the current state is kept as a version), `s` snap now, `t` track a config that is not
+tracked yet. Without hyperspace, with one that has no `history` command, or with the watcher
+stopped, the tab says so in one line and works as before.
 
 The **Themes** tab (`-`, `msh -t themes`) manages the hyperspace
 color themes that paint the whole desktop: `enter`/`space` switches theme everywhere,

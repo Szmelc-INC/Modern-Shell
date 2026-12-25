@@ -430,3 +430,167 @@ esac
 		}
 	}
 }
+
+// TestMain keeps the real hyperspace out of every test: tests that need it put a mock on PATH.
+func TestMain(m *testing.M) {
+	var keep []string
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		if _, err := os.Stat(filepath.Join(d, "hyperspace")); err != nil {
+			keep = append(keep, d)
+		}
+	}
+	os.Setenv("PATH", strings.Join(keep, string(os.PathListSeparator)))
+	os.Exit(m.Run())
+}
+
+// mockHistory puts a fake hyperspace on PATH (and nothing else): it tracks zqxed's config
+// directory, has two versions of main.conf and logs every call. service is the watcher state.
+func mockHistory(t *testing.T, home, service string) (calls string) {
+	t.Helper()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	calls = filepath.Join(bin, "calls")
+	f := filepath.Join(home, ".config/zqxed/main.conf")
+	writeFile(t, filepath.Join(bin, "hyperspace"), `#!/bin/sh
+echo "$@" >> `+calls+`
+case "$*" in
+*"history roots"*) echo '["`+filepath.Join(home, ".config/zqxed")+`"]' ;;
+*"history list"*) echo '[{"path":"`+f+`","versions":2,"bytes":20,"last":"2026-12-25T04:18:55Z"}]' ;;
+*"history service status"*) echo '{"active":"`+service+`","enabled":"enabled","unit":"x"}' ;;
+*"history log `+f+`"*) echo '[{"path":"`+f+`","time":"2026-12-25T04:18:55Z","sha":"aaaaaaaaaaaaaaaa1111","size":10,"mode":420,"source":"watch"},{"path":"`+f+`","time":"2026-12-24T04:18:55Z","sha":"bbbbbbbbbbbbbbbb2222","size":8,"mode":420,"source":"snap","note":"baseline"}]' ;;
+*"history log"*) echo '[]' ;;
+*"history diff `+f+` aaaaaaaaaaaa"*) echo 'no difference' ;;
+*"history diff"*) printf -- '--- a\n+++ b (live)\n@@ -1 +1,2 @@\n old\n+new line\n' ;;
+*"history restore"*|*"history snap"*|*"history track"*) echo done ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`, 0o755)
+	return calls
+}
+
+func configsHomeWithTwoPrograms(t *testing.T, m *model) {
+	t.Setenv("HISTFILE", filepath.Join(m.p.HomeDir, "nohist"))
+	cfg := filepath.Join(m.p.HomeDir, ".config")
+	writeFile(t, filepath.Join(cfg, "zqxed/main.conf"), "old\nnew line\n", 0o644)
+	writeFile(t, filepath.Join(cfg, "zqxed/main.conf~"), "a", 0o644)
+	writeFile(t, filepath.Join(cfg, "zqxplain.ini"), "a", 0o644)
+}
+
+func TestConfigsHistory(t *testing.T) {
+	m := testModel(t)
+	calls := mockHistory(t, m.p.HomeDir, "active")
+	configsHomeWithTwoPrograms(t, m)
+	main := filepath.Join(m.p.HomeDir, ".config/zqxed/main.conf")
+	plain := filepath.Join(m.p.HomeDir, ".config/zqxplain.ini")
+
+	press(m, "0")
+	rows := m.rows[tabConfigs]
+	if len(rows) != 2 || rows[0].hist == nil || rows[0].hist.versions != 2 || !rows[0].hist.tracked {
+		t.Fatalf("zqxed: want 2 versions, tracked; got %+v (err %q)", rows, m.errs[tabConfigs])
+	}
+	if !strings.Contains(rows[0].value, "◷2") || m.histHint != "" {
+		t.Errorf("row value %q, hint %q", rows[0].value, m.histHint)
+	}
+	if h := rows[1].hist; h == nil || h.tracked || h.versions != 0 {
+		t.Errorf("zqxplain: want untracked without versions, got %+v", h)
+	}
+	if md := m.detailMD(m.selected()); !strings.Contains(md, "2 versions") {
+		t.Errorf("details miss the history: %s", md)
+	}
+
+	press(m, "H")
+	hm, ok := m.modal.(*histModal)
+	if !ok || len(hm.vers) != 2 {
+		t.Fatalf("H: want the history with 2 versions, got %T %+v", m.modal, hm)
+	}
+	if v := m.View(); !strings.Contains(v, "same as the live file") || !strings.Contains(v, "baseline") {
+		t.Errorf("version 1 equals the live file:\n%s", v)
+	}
+	press(m, "j")
+	for _, w := range []int{60, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		v := m.View()
+		checkWidth(t, v, w, "history")
+		if !strings.Contains(v, "+new line") || !strings.Contains(v, "version 2") {
+			t.Errorf("width %d: the diff of version 2 is missing:\n%s", w, v)
+		}
+	}
+	press(m, "r")
+	if !hm.confirming {
+		t.Fatal("r must ask first")
+	}
+	press(m, "n")
+	got, _ := os.ReadFile(calls)
+	if strings.Contains(string(got), "restore") {
+		t.Fatalf("n restored anyway:\n%s", got)
+	}
+	press(m, "r")
+	press(m, "y")
+	got, _ = os.ReadFile(calls)
+	if !strings.Contains(string(got), "-y --no-reload history restore "+main+" bbbbbbbbbbbb") {
+		t.Errorf("y did not restore version 2 by sha, calls:\n%s", got)
+	}
+	if m.modal != hm || !strings.Contains(m.status, "restored version 2") {
+		t.Errorf("after restore: modal %T, status %q", m.modal, m.status)
+	}
+	press(m, "s")
+	got, _ = os.ReadFile(calls)
+	if !strings.Contains(string(got), "history snap "+main) {
+		t.Errorf("s did not snap, calls:\n%s", got)
+	}
+	press(m, "esc")
+	if m.modal != nil {
+		t.Fatal("esc must close the history")
+	}
+
+	press(m, "j")
+	press(m, "H")
+	if _, ok := m.modal.(*histModal); !ok {
+		t.Fatalf("H on an untracked config: got %T", m.modal)
+	}
+	if v := m.View(); !strings.Contains(v, "t tracks") {
+		t.Errorf("an untracked config must offer t:\n%s", v)
+	}
+	press(m, "t")
+	got, _ = os.ReadFile(calls)
+	if !strings.Contains(string(got), "history track "+plain) {
+		t.Errorf("t did not track, calls:\n%s", got)
+	}
+}
+
+func TestConfigsHistoryDegrades(t *testing.T) {
+	for _, tc := range []struct{ name, script, hint string }{
+		{"missing", "", "install hyperspace"},
+		{"too old", "echo \"hyperspace: unknown command 'history' (see 'hyperspace help')\" >&2; exit 1", "update hyperspace"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := testModel(t)
+			bin := t.TempDir()
+			t.Setenv("PATH", bin)
+			if tc.script != "" {
+				writeFile(t, filepath.Join(bin, "hyperspace"), "#!/bin/sh\n"+tc.script+"\n", 0o755)
+			}
+			configsHomeWithTwoPrograms(t, m)
+			press(m, "0")
+			if len(m.rows[tabConfigs]) != 2 || m.errs[tabConfigs] != "" || m.rows[tabConfigs][0].hist != nil {
+				t.Fatalf("configs must load without history: %+v (err %q)", m.rows[tabConfigs], m.errs[tabConfigs])
+			}
+			if !strings.Contains(m.histHint, tc.hint) || !strings.Contains(m.View(), "◷ no edit history") {
+				t.Errorf("hint %q, want %q in the list", m.histHint, tc.hint)
+			}
+			press(m, "H")
+			if m.modal != nil || !m.statusErr {
+				t.Error("H without history must only explain why")
+			}
+		})
+	}
+	t.Run("watcher inactive", func(t *testing.T) {
+		m := testModel(t)
+		mockHistory(t, m.p.HomeDir, "inactive")
+		configsHomeWithTwoPrograms(t, m)
+		press(m, "0")
+		if !strings.Contains(m.histHint, "service enable") || m.rows[tabConfigs][0].hist == nil || m.rows[tabConfigs][0].hist.versions != 2 {
+			t.Errorf("inactive watcher: hint %q, history %+v", m.histHint, m.rows[tabConfigs][0].hist)
+		}
+	})
+}
