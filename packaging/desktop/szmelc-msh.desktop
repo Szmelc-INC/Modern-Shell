@@ -8,6 +8,6 @@ Exec=msh
 TryExec=msh
 Icon=szmelc-msh
 Terminal=true
-Categories=System;Settings;ConsoleOnly;X-Szmelc;
+Categories=System;ConsoleOnly;X-Szmelc;
 Keywords=szmelc;msh;modern-shell;zsh;shell;
 StartupNotify=false

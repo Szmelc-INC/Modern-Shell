@@ -25,5 +25,16 @@ done < <(zsh "$SNAP" list --porcelain)
 target=${target:-$oldest}
 [[ -n $target ]] || { echo "no *_pre-install snapshot found in $backup — nothing to revert to" >&2; exit 1; }
 echo "Reverting to $target"
-zsh "$SNAP" create --label pre-uninstall --reason "before uninstall"
+
+# The shortcut from `install.sh --desktop` may be newer than that snapshot: save it
+# in this one, then remove it. A shortcut made by anything else is left alone.
+link=$(xdg-user-dir DESKTOP 2>/dev/null) || link=''
+link=${link:-$HOME/Desktop}/szmelc-msh.desktop
+is_ours() { grep -qs '^X-Msh-Shortcut=' "$link"; }
+targets=$(mktemp)
+trap 'rm -f -- "$targets"' EXIT
+cat "$MSH_TARGETS" > "$targets"
+if is_ours; then printf '%s\n' "$link" >> "$targets"; fi
+zsh "$SNAP" create --label pre-uninstall --reason "before uninstall" --targets "$targets"
 zsh "$SNAP" restore "$target" --no-safety "${YES[@]}"
+if is_ours; then rm -f -- "$link"; fi
