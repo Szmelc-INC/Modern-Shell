@@ -19,5 +19,10 @@ BUILDDIR="$work/build" PKGDEST="$work" SRCDEST="$work/src" \
 [[ $(ls -A | wc -l) == 2 ]] ||{ echo "makepkg left files in packaging/arch: $(ls -A)" >&2; exit 1; }
 pkg=$(ls "$work"/modern-shell-"$ver"*.pkg.tar.*)
 echo "built: $pkg"
-tar -tf "$pkg" | grep -v '/$' | grep -v '^\.' | grep -E 'bin/|site-functions|completions|vendor_completions|licenses|doc/|share/modern-shell/(install|uninstall)\.sh' | sort
+tar -tf "$pkg" | grep -v '/$' | grep -v '^\.' | grep -E 'bin/|site-functions|completions|vendor_completions|licenses|doc/|applications/|icons/|share/modern-shell/(install|uninstall)\.sh' | sort
+list=$(tar -tf "$pkg")
+for f in applications/szmelc-msh.desktop icons/hicolor/scalable/apps/szmelc-msh.svg \
+  icons/hicolor/{32x32,64x64,128x128,256x256}/apps/szmelc-msh.png; do
+  grep -qx "usr/share/$f" <<<"$list" || { echo "missing from the package: usr/share/$f" >&2; exit 1; }
+done
 echo "files: $(tar -tf "$pkg" | grep -vc '/$')"
