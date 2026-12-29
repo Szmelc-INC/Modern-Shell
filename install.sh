@@ -11,7 +11,7 @@ MSH_HOME=${MSH_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/msh}
 BIN_DIR=$HOME/.local/bin
 VERSION=$(cat "$SRC/shell/VERSION")
 
-YES=0 DRY=0 DEPS=1 NANO=1 TMUX=1 BINARY=1 CHSH=1
+YES=0 DRY=0 DEPS=1 NANO=1 TMUX=1 BINARY=1 CHSH=1 SHORTCUT=0
 
 # ── Output ────────────────────────────────────────────────────────────────
 if [[ -t 1 && -z ${NO_COLOR-} ]]; then
@@ -42,6 +42,7 @@ ${B}OPTIONS${R}
       ${GREEN}--no-tmux${R}      do not install ~/.tmux.conf
       ${GREEN}--no-binary${R}    do not build/install the msh binary
       ${GREEN}--no-chsh${R}      never offer to make zsh the login shell
+      ${GREEN}--desktop${R}      also put a shortcut to msh on your desktop (off by default, even with -y)
   ${GREEN}-h, --help${R}         this help
 
 ${B}WHAT IT DOES${R}
@@ -66,6 +67,7 @@ while (( $# )); do
     --no-tmux) TMUX=0 ;;
     --no-binary) BINARY=0 ;;
     --no-chsh) CHSH=0 ;;
+    --desktop) SHORTCUT=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown option: $1" ;;
   esac
@@ -83,6 +85,23 @@ in_targets() {
   done
   return 1
 }
+
+# Desktop shortcut (only with --desktop). The desktop folder has a localized name,
+# so its path joins the targets (and the snapshot) here instead of in targets.list.
+LINK=''
+if (( SHORTCUT )); then
+  desk=$(xdg-user-dir DESKTOP 2>/dev/null) || desk=''
+  desk=${desk:-$HOME/Desktop}; desk=${desk%/}
+  LINK=$desk/szmelc-msh.desktop
+  if [[ $desk != "$HOME"/* || ! -d $desk ]]; then
+    warn "no desktop folder in your home directory — skipping the shortcut"; LINK=''
+  elif [[ -L $LINK || -e $LINK ]] && ! grep -qs '^X-Msh-Shortcut=' "$LINK"; then
+    warn "${LINK/#$HOME/\~} exists and was not made by this installer — keeping it"; LINK=''
+  else
+    TARGETS+=("$LINK")
+  fi
+fi
+
 put() { # put <src> <dest> [mode] — copy one file to a guarded destination
   in_targets "$2" || die "refusing to write outside targets.list: $2"
   run install -Dm"${3:-644}" "$1" "$2"
@@ -141,7 +160,11 @@ step "2/5  Snapshot of the current state"
 if (( DRY )); then
   info "would snapshot: ${TARGETS[*]/#$HOME/~}"
 else
-  MSH_HOME=$MSH_HOME MSH_TARGETS=$SRC/shell/targets.list \
+  targets=$(mktemp)
+  trap 'rm -f -- "$targets"' EXIT
+  cat "$SRC/shell/targets.list" > "$targets"
+  [[ -z $LINK ]] || printf '%s\n' "$LINK" >> "$targets"
+  MSH_HOME=$MSH_HOME MSH_TARGETS=$targets \
     zsh "$SRC/shell/addons/snapshot.zsh" create --label pre-install --reason "install v$VERSION" \
     || die "snapshot failed — aborting before any change"
 fi
@@ -236,6 +259,40 @@ if [[ -n $MSH_BIN && -x $MSH_BIN ]] && (( ! DRY )); then
     mkdir -p "$(dirname "$fc")" && "$MSH_BIN" completion fish > "$fc"
   fi
   ok "completions: zsh, bash$(command -v fish >/dev/null && echo ', fish')"
+fi
+
+# From a package the entry and icon are installed system-wide; from a checkout
+# nothing is, so the shortcut gets absolute paths to the binary and the icon.
+if [[ -n $LINK ]]; then
+  entry=$SRC/packaging/desktop/szmelc-msh.desktop exe=$MSH_BIN icon=$MSH_HOME/szmelc-msh.svg
+  if [[ ! -f $entry ]]; then
+    entry=$SRC/../applications/szmelc-msh.desktop exe=msh icon=szmelc-msh
+  fi
+  if [[ ! -f $entry ]]; then
+    warn "szmelc-msh.desktop not found — skipping the shortcut"
+  elif (( DRY )); then
+    info "would create ${LINK/#$HOME/\~}"
+  elif [[ -z $exe ]]; then
+    warn "msh is not installed — skipping the shortcut"
+  else
+    [[ $icon != /* ]] || put "$SRC/packaging/desktop/szmelc-msh.svg" "$icon"
+    in_targets "$LINK" || die "guard"
+    while IFS= read -r line; do
+      case $line in
+        Exec=*) [[ $exe == msh ]] && line="Exec=msh" || line="Exec=\"$exe\"" ;;
+        TryExec=*) line="TryExec=$exe" ;;
+        Icon=*) line="Icon=$icon" ;;
+      esac
+      printf '%s\n' "$line"
+    done < "$entry" > "$LINK"
+    echo 'X-Msh-Shortcut=1' >> "$LINK"   # uninstall.sh removes only files with this key
+    # Desktops start only executable entries, GNOME only trusted ones.
+    chmod 755 "$LINK"
+    if [[ -n ${DBUS_SESSION_BUS_ADDRESS-} ]] && command -v gio >/dev/null; then
+      timeout 3 gio set "$LINK" metadata::trusted true 2>/dev/null || true
+    fi
+    ok "desktop shortcut → ${LINK/#$HOME/\~}"
+  fi
 fi
 
 if (( CHSH )) && [[ ${SHELL##*/} != zsh ]] && command -v zsh >/dev/null; then

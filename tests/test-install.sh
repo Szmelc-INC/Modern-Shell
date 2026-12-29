@@ -28,6 +28,23 @@ echo "alias keepme='echo kept'" >> "$HOME/.config/msh/user/aliases.zsh"
 bash "$repo/install.sh" -y --no-deps --no-chsh --no-binary > "$tmp/install2.log" 2>&1 || nok "reinstall failed"
 grep -q keepme "$HOME/.config/msh/user/aliases.zsh" && ok "user layer kept on reinstall"
 
+# desktop shortcut: opt-in, never replaces a foreign file, dry run writes nothing
+link=$HOME/Desktop/szmelc-msh.desktop
+mkdir -p "$HOME/Desktop" "$HOME/.local/bin"
+[[ -x $HOME/.local/bin/msh ]] || { printf '#!/bin/sh\n' > "$HOME/.local/bin/msh"; chmod +x "$HOME/.local/bin/msh"; }
+inst() { PATH=$HOME/.local/bin:$PATH bash "$repo/install.sh" -y --no-deps --no-chsh --no-binary "$@" > "$tmp/link.log" 2>&1 || { cat "$tmp/link.log"; nok "install $* failed"; }; }
+inst
+[[ ! -e $link ]] && ok "no shortcut without --desktop, even with -y" || nok "shortcut without --desktop"
+inst --desktop --dry-run
+[[ ! -e $link ]] && ok "dry run creates no shortcut" || nok "dry run wrote the shortcut"
+echo foreign > "$link"; inst --desktop
+[[ $(cat "$link") == foreign ]] && ok "foreign shortcut kept" || nok "foreign shortcut replaced"
+rm "$link"; inst --desktop
+[[ -x $link ]] && grep -qxF "Exec=\"$HOME/.local/bin/msh\"" "$link" && ok "shortcut starts the installed msh" || nok "bad shortcut"
+[[ -f $(sed -n 's/^Icon=//p' "$link") ]] && ok "shortcut icon exists" || nok "shortcut icon missing"
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$link" && ok "shortcut is valid" || nok "invalid shortcut"; fi
+grep -q 'szmelc-msh.desktop' "$HOME"/.BACKUP/msh/*_pre-install*/manifest && ok "snapshot covers the shortcut" || nok "shortcut not in snapshot"
+
 # interactive shell: no errors, features present
 printf 'MSH_ZINIT=0\n' >> "$HOME/.config/msh/user/msh.conf"
 out=$(cd "$HOME" && zsh -i -c 'print -r -- "ADDONS=${(j:,:)MSH_ADDONS_LOADED}"; whence -w cd snapshot keepme mkcd | tr "\n" " "; echo; echo "SECRET=$FAKE_SECRET"' 2>"$tmp/zsh.err")
@@ -53,4 +70,5 @@ bash "$repo/uninstall.sh" -y > "$tmp/uninstall.log" 2>&1 || { cat "$tmp/uninstal
 [[ $(cat "$HOME/.zshrc") == 'echo old-rc' ]] && ok "uninstall restored the old zshrc"
 [[ ! -e $HOME/.config/msh ]] && ok "uninstall removed msh home (did not exist before)"
 [[ ! -e $HOME/.nanorc ]] && ok "uninstall removed ~/.nanorc (did not exist before)"
+[[ ! -e $link ]] && ok "uninstall removed the shortcut" || nok "shortcut left behind"
 echo "ALL PASSED"

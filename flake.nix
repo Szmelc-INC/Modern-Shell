@@ -44,6 +44,11 @@
               --fish <($out/bin/msh completion fish)
             install -Dm644 LICENSE -t $out/share/licenses/modern-shell
             install -Dm644 README.md docs/*.md -t $out/share/doc/modern-shell
+            install -Dm644 packaging/desktop/szmelc-msh.desktop -t $out/share/applications
+            install -Dm644 packaging/desktop/szmelc-msh.svg -t $out/share/icons/hicolor/scalable/apps
+            for s in 32 64 128 256; do
+              install -Dm644 packaging/desktop/szmelc-msh-$s.png $out/share/icons/hicolor/''${s}x$s/apps/szmelc-msh.png
+            done
           '';
 
           meta = with pkgs.lib; {

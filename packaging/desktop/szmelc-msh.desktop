@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Modern Shell
+GenericName=Zsh manager
+Comment=Manage your zsh: addons, aliases, functions, secrets, snapshots and themes (TUI)
+Exec=msh
+TryExec=msh
+Icon=szmelc-msh
+Terminal=true
+Categories=System;ConsoleOnly;X-Szmelc;
+Keywords=szmelc;msh;modern-shell;zsh;shell;
+StartupNotify=false

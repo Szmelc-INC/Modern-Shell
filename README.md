@@ -49,7 +49,8 @@ everything toggleable.
 > The installer **never runs without a snapshot**: it first copies every path in
 > [`shell/targets.list`](shell/targets.list) (`~/.zshrc`, `~/.nanorc`,
 > `~/.tmux.conf`, `~/.config/msh`, the `msh` binary and its completions) to
-> `~/.BACKUP/msh/<timestamp>_pre-install`, and it only ever writes to those paths.
+> `~/.BACKUP/msh/<timestamp>_pre-install`, and it only ever writes to those paths
+> (plus, with `--desktop`, the shortcut, which the snapshot then covers too).
 
 ```sh
 git clone https://github.com/Szmelc-INC/Modern-Shell && cd modern-shell
@@ -66,7 +67,9 @@ exec zsh
 | **Any** | `./install.sh` — needs `zsh git fzf zoxide`; `go` to build `msh` |
 
 Installer flags: `-y/--yes`, `-n/--dry-run`, `--no-deps`, `--no-nano`, `--no-tmux`,
-`--no-binary`, `--no-chsh`. Undo everything: `./uninstall.sh` (restores the newest
+`--no-binary`, `--no-chsh`, `--desktop` (also put a shortcut to `msh` on your desktop;
+off by default, `msh-setup --desktop` works too). The Arch and Nix packages add **Modern
+Shell** to the app menu. Undo everything: `./uninstall.sh` (restores the newest
 `pre-install` snapshot, after taking a `pre-uninstall` one).
 
 ### Coming from an existing `~/.zshrc`
